@@ -1,0 +1,23 @@
+.drop-active {
+  border: 2px dashed #3b82f6 !important;
+  background-color: #eff6ff !important;
+}
+
+/* Custom scrollbar halus untuk area daftar file */
+#itemsContainer::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+#itemsContainer::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#itemsContainer::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+
+#itemsContainer::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
