@@ -3,398 +3,404 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CloudDrive — Penyimpanan Digital</title>
+  <title>CloudDrive — Workspace Penyimpanan Digital</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
-<body class="bg-slate-50 text-slate-800 font-sans h-screen flex flex-col overflow-hidden" onclick="closeAllDropdowns(event)">
+<body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden select-none" onclick="closeAllDropdowns()">
 
-  <!-- Navbar -->
-  <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 sm:gap-4 shrink-0">
-    <div class="flex items-center gap-3 shrink-0">
-      <div class="w-10 h-10 bg-blue-600 text-white rounded-xl flex items-center justify-center text-xl shadow-sm">
+  <!-- Topbar -->
+  <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0 z-30">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-10 h-10 bg-blue-600 text-white rounded-xl flex items-center justify-center text-xl shadow-sm shrink-0">
         <i class="fa-solid fa-cloud"></i>
       </div>
-      <span class="font-bold text-lg sm:text-xl tracking-tight text-slate-800">CloudDrive</span>
+      <span class="font-bold text-lg sm:text-xl tracking-tight text-slate-800 truncate">CloudDrive</span>
     </div>
 
     <!-- Search Bar -->
-    <div class="flex-1 max-w-xl relative">
-      <i class="fa-solid fa-magnifying-glass absolute left-4 top-3 text-slate-400 text-sm"></i>
-      <input type="text" id="searchInput" placeholder="Cari file atau folder di direktori ini..."
-        class="w-full bg-slate-100 focus:bg-white border border-transparent focus:border-blue-500 rounded-full pl-10 pr-4 py-2 text-sm outline-none transition">
+    <div class="flex-1 max-w-xl mx-2 sm:mx-6">
+      <div class="relative">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-400 text-sm"></i>
+        <input id="searchInput" type="text" placeholder="Cari file atau folder..."
+          class="w-full bg-slate-100 hover:bg-slate-200/70 focus:bg-white border border-transparent focus:border-blue-500 rounded-full pl-10 pr-4 py-2 text-sm outline-none transition">
+      </div>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0">
-      <div id="userSessionBadge" class="hidden sm:flex items-center gap-2 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-full text-xs">
-        <i class="fa-solid fa-id-badge text-blue-600"></i>
-        <span id="sessionUserName" class="font-semibold text-slate-700">User</span>
-        <span id="sessionUserId" class="font-mono text-[11px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full"></span>
+    <!-- Badge Sesi Pengguna & Tombol Keluar -->
+    <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div id="userSessionBadge" class="hidden items-center gap-2 bg-slate-100 border border-slate-200 rounded-full px-3 py-1.5 text-xs">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+        <span id="sessionUserName" class="font-semibold text-slate-700 max-w-[120px] truncate">Pengguna</span>
+        <span id="sessionUserId" class="font-mono text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full"></span>
       </div>
-      <button onclick="refreshCurrentFolder()" title="Segarkan" class="p-2.5 text-slate-600 hover:bg-slate-100 rounded-full transition">
-        <i class="fa-solid fa-rotate-right"></i>
-      </button>
-      <button onclick="logoutUser()" title="Keluar" class="px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-xl transition flex items-center gap-1.5">
-        <i class="fa-solid fa-right-from-bracket"></i> <span class="hidden sm:inline">Keluar</span>
+
+      <button type="button" onclick="logoutUser()" title="Keluar dari akun"
+        class="px-3 py-2 text-xs sm:text-sm font-semibold text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200/80 rounded-xl transition flex items-center gap-1.5">
+        <i class="fa-solid fa-right-from-bracket"></i>
+        <span class="hidden sm:inline">Keluar</span>
       </button>
     </div>
   </header>
 
   <!-- Main Workspace -->
-  <div class="flex flex-1 overflow-hidden">
-    
+  <div class="flex-1 flex overflow-hidden">
+
     <!-- Sidebar -->
-    <aside class="w-56 lg:w-64 bg-white border-r border-slate-200 p-4 flex-col gap-3 hidden md:flex shrink-0 z-20">
-      <div class="relative">
-        <button onclick="toggleNewMenu(event)" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-2xl shadow-sm flex items-center justify-center gap-2 transition">
-          <i class="fa-solid fa-plus"></i> Baru
-        </button>
-        
-        <!-- Dropdown Menu Baru -->
-        <div id="newMenu" onclick="event.stopPropagation()" class="hidden absolute left-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-40">
-          <button onclick="openCreateFolderModal()" class="w-full px-4 py-2.5 text-left text-sm hover:bg-slate-50 flex items-center gap-3">
-            <i class="fa-solid fa-folder-plus text-amber-500 w-4"></i> Folder Baru
+    <aside class="w-60 bg-white border-r border-slate-200 p-4 flex flex-col justify-between shrink-0 hidden md:flex">
+      <div class="space-y-4">
+        <!-- Tombol Baru -->
+        <div class="relative" onclick="event.stopPropagation()">
+          <button type="button" onclick="toggleNewMenu(event)"
+            class="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-2xl shadow-sm transition">
+            <i class="fa-solid fa-plus"></i> Baru
           </button>
-          <hr class="my-1 border-slate-100">
-          <button onclick="triggerFileUpload()" class="w-full px-4 py-2.5 text-left text-sm hover:bg-slate-50 flex items-center gap-3">
-            <i class="fa-solid fa-file-arrow-up text-blue-600 w-4"></i> Unggah File
-          </button>
+
+          <div id="newMenu" class="hidden absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-100 py-2 z-40">
+            <button type="button" onclick="openCreateFolderModal()" class="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-3">
+              <i class="fa-solid fa-folder-plus text-amber-500 text-base w-5"></i> Folder Baru
+            </button>
+            <button type="button" onclick="triggerFileUpload()" class="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-3">
+              <i class="fa-solid fa-file-arrow-up text-blue-500 text-base w-5"></i> Upload File
+            </button>
+          </div>
         </div>
+
+        <!-- Menu Navigasi -->
+        <nav class="space-y-1">
+          <button id="navHome" type="button" onclick="loadHome()"
+            class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+            <i class="fa-solid fa-house w-4"></i> Beranda
+          </button>
+          <button id="navDrive" type="button" onclick="loadMyDrive()"
+            class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 font-semibold text-sm transition">
+            <i class="fa-solid fa-hard-drive w-4"></i> Drive Saya
+          </button>
+          <button id="navComputer" type="button" onclick="loadComputer()"
+            class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+            <i class="fa-solid fa-laptop w-4"></i> Komputer
+          </button>
+          <button id="navTrash" type="button" onclick="loadTrash()"
+            class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+            <i class="fa-solid fa-trash-can w-4"></i> Sampah
+          </button>
+        </nav>
       </div>
 
-      <nav class="mt-3 space-y-1">
-        <button id="navHome" onclick="loadHome()"
-          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
-          <i class="fa-solid fa-house w-4 text-center"></i>
-          <span>Beranda</span>
-        </button>
-
-        <button id="navDrive" onclick="loadMyDrive()"
-          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-medium text-sm transition">
-          <i class="fa-solid fa-hard-drive w-4 text-center"></i>
-          <span>Drive Saya</span>
-        </button>
-
-        <button id="navComputer" onclick="loadComputer()"
-          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
-          <i class="fa-solid fa-laptop w-4 text-center"></i>
-          <span>Komputer</span>
-        </button>
-
-        <button id="navTrash" onclick="loadTrash()"
-          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
-          <i class="fa-regular fa-trash-can w-4 text-center"></i>
-          <span>Sampah</span>
-        </button>
-      </nav>
-
-      <!-- Indikator Penyimpanan (Batas 10 GB) -->
-      <div id="storageQuotaWidget" class="mt-auto px-1">
-        <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mb-2.5">
-          <div id="storageProgressBar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%;"></div>
+      <!-- Indikator Kuota Penyimpanan -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2">
+        <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+          <span>Penyimpanan</span>
+          <i class="fa-solid fa-database text-slate-400"></i>
         </div>
-        <p id="storageQuotaText" class="text-xs text-slate-600 leading-relaxed">
-          0 GB dari 10 GB telah digunakan
-        </p>
-      </div>
-
-      <div class="mt-2 bg-slate-100 p-3.5 rounded-xl text-xs text-slate-500">
-        <p class="font-semibold text-slate-700 mb-1"><i class="fa-solid fa-circle-info text-blue-500"></i> Tips</p>
-        Tarik dan lepas (Drag &amp; Drop) file langsung ke area daftar untuk mengunggah dengan cepat.
+        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+          <div id="storageProgressBar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p id="storageQuotaText" class="text-[11px] text-slate-500 font-mono">0,00 GB dari 10 GB telah digunakan</p>
       </div>
     </aside>
 
-    <!-- Content Area -->
-    <main id="dropZone" class="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
-      
-      <!-- Toolbar & Breadcrumb -->
-      <div class="px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white shrink-0">
-        <div id="breadcrumb" class="flex items-center gap-2 text-sm font-medium text-slate-600 overflow-x-auto py-0.5">
-          <!-- Breadcrumb di-render via JS -->
+    <!-- Area Konten Utama -->
+    <main id="dropZone" class="flex-1 flex flex-col overflow-hidden relative">
+
+      <!-- Toolbar Navigasi & Tampilan -->
+      <div class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2 min-w-0 overflow-x-auto">
+          <button type="button" onclick="navigateToRoot()" title="Ke direktori utama"
+            class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition shrink-0">
+            <i class="fa-solid fa-arrow-up text-xs"></i>
+          </button>
+          <div id="breadcrumb" class="flex items-center text-sm text-slate-600 min-w-0"></div>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
-          <!-- Tombol Mobile -->
-          <button onclick="openCreateFolderModal()" class="md:hidden px-3 py-2 bg-slate-100 rounded-lg text-sm font-medium" title="Folder Baru">
-            <i class="fa-solid fa-folder-plus text-amber-500"></i>
-          </button>
-          <button onclick="triggerFileUpload()" class="md:hidden px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium" title="Unggah File">
-            <i class="fa-solid fa-upload"></i>
-          </button>
-          <button onclick="loadTrash()" class="md:hidden px-3 py-2 bg-red-50 text-red-700 rounded-lg text-sm font-medium" title="Sampah">
-            <i class="fa-solid fa-trash-can"></i>
+          <!-- Aksi Cepat Mobile -->
+          <div class="flex md:hidden items-center gap-1.5 mr-1">
+            <button type="button" onclick="openCreateFolderModal()" title="Folder Baru"
+              class="p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 rounded-lg text-xs transition">
+              <i class="fa-solid fa-folder-plus"></i>
+            </button>
+            <button type="button" onclick="triggerFileUpload()" title="Upload File"
+              class="p-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs transition">
+              <i class="fa-solid fa-file-arrow-up"></i>
+            </button>
+          </div>
+
+          <button type="button" onclick="refreshCurrentFolder()" title="Segarkan"
+            class="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg text-xs transition">
+            <i class="fa-solid fa-rotate-right"></i>
           </button>
 
-          <!-- Toggle View -->
-          <div class="bg-slate-100 p-1 rounded-lg flex">
-            <button id="btnListView" onclick="setView('list')" title="Tampilan Daftar" class="px-2.5 py-1 rounded-md text-slate-500 text-xs transition">
+          <div class="flex items-center bg-slate-100 p-1 rounded-lg">
+            <button id="btnListView" type="button" onclick="setView('list')" title="Tampilan Daftar"
+              class="px-2.5 py-1 rounded-md text-slate-500 text-xs transition">
               <i class="fa-solid fa-list"></i>
             </button>
-            <button id="btnGridView" onclick="setView('grid')" title="Tampilan Galeri" class="px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-700 text-xs transition">
-              <i class="fa-solid fa-grip"></i>
+            <button id="btnGridView" type="button" onclick="setView('grid')" title="Tampilan Grid"
+              class="px-2.5 py-1 rounded-md bg-white shadow-sm text-slate-700 text-xs transition">
+              <i class="fa-solid fa-border-all"></i>
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Loading Indicator -->
-      <div id="loader" class="hidden bg-blue-50 text-blue-700 px-6 py-2 text-xs font-medium flex items-center gap-2 border-b border-blue-100 shrink-0">
-        <i class="fa-solid fa-circle-notch fa-spin"></i> <span id="loaderText">Memuat data dari server...</span>
+      <!-- Navigasi Tab Mobile -->
+      <div class="flex md:hidden items-center justify-around bg-white border-b border-slate-200 px-2 py-1.5 text-xs shrink-0">
+        <button type="button" onclick="loadHome()" class="px-2.5 py-1.5 rounded-lg text-slate-600 font-medium flex items-center gap-1.5">
+          <i class="fa-solid fa-house"></i> Beranda
+        </button>
+        <button type="button" onclick="loadMyDrive()" class="px-2.5 py-1.5 rounded-lg text-slate-600 font-medium flex items-center gap-1.5">
+          <i class="fa-solid fa-hard-drive"></i> Drive
+        </button>
+        <button type="button" onclick="loadComputer()" class="px-2.5 py-1.5 rounded-lg text-slate-600 font-medium flex items-center gap-1.5">
+          <i class="fa-solid fa-laptop"></i> Komputer
+        </button>
+        <button type="button" onclick="loadTrash()" class="px-2.5 py-1.5 rounded-lg text-slate-600 font-medium flex items-center gap-1.5">
+          <i class="fa-solid fa-trash-can"></i> Sampah
+        </button>
       </div>
 
-      <!-- File & Folder Container -->
-      <div id="itemsContainer" onscroll="hideFloatingMenu()" class="flex-1 overflow-y-auto p-4 sm:p-6">
-        <!-- Konten di-render via JS -->
-      </div>
+      <!-- Container Daftar / Grid Item -->
+      <div id="itemsContainer" class="flex-1 overflow-y-auto p-4 sm:p-6"></div>
 
-      <input type="file" id="fileInput" multiple class="hidden" onchange="handleFilesSelected(this.files)">
+      <!-- Input File Tersembunyi -->
+      <input id="fileInput" type="file" multiple class="hidden" onchange="handleFilesSelected(this.files)">
     </main>
   </div>
 
   <!-- Floating Action Menu -->
-  <div id="floatingActionMenu" onclick="event.stopPropagation()" class="hidden fixed w-52 bg-white border border-slate-200 rounded-xl shadow-2xl py-1.5 z-50 text-left"></div>
+  <div id="floatingActionMenu" onclick="event.stopPropagation()"
+    class="hidden fixed w-52 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-50"></div>
+
+  <!-- Loader Overlay -->
+  <div id="loader" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] flex flex-col items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl px-6 py-4 shadow-xl flex items-center gap-3.5 border border-slate-100">
+      <i class="fa-solid fa-circle-notch fa-spin text-blue-600 text-xl"></i>
+      <span id="loaderText" class="text-sm font-medium text-slate-700">Memproses...</span>
+    </div>
+  </div>
 
   <!-- Modal Buat Folder -->
-  <div id="folderModal" class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl">
-      <h3 class="text-lg font-bold mb-4">Folder Baru</h3>
-      <input type="text" id="newFolderName" placeholder="Nama folder..." value="Folder Tanpa Judul"
-        class="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-blue-500 mb-5">
+  <div id="folderModal" onclick="if(event.target === this) closeModal('folderModal')"
+    class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
+      <h3 class="text-base font-bold text-slate-900 mb-3">Folder Baru</h3>
+      <input id="newFolderName" type="text" value="Folder Tanpa Judul"
+        onkeydown="if(event.key === 'Enter') submitCreateFolder()"
+        class="w-full border border-slate-300 focus:border-blue-500 rounded-xl px-3.5 py-2 text-sm outline-none mb-4">
       <div class="flex justify-end gap-2">
-        <button onclick="closeModal('folderModal')" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl">Batal</button>
-        <button onclick="submitCreateFolder()" class="px-4 py-2 text-sm bg-blue-600 text-white rounded-xl hover:bg-blue-700">Buat</button>
+        <button type="button" onclick="closeModal('folderModal')"
+          class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+          Batal
+        </button>
+        <button type="button" onclick="submitCreateFolder()"
+          class="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition">
+          Buat Folder
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Modal Pindahkan Item (File / Folder) -->
-  <div id="moveModal" onclick="if(event.target === this) closeModal('moveModal')" class="hidden fixed inset-0 bg-black/45 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
-      
-      <!-- Header Modal -->
-      <div class="px-6 pt-5 pb-3">
-        <h3 id="moveModalTitle" class="text-lg font-bold text-slate-800 truncate">Pindahkan Item</h3>
-        <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-          <span class="font-medium text-slate-500">Lokasi saat ini:</span>
-          <span id="moveCurrentLocationBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 font-semibold text-slate-700">
-            <i class="fa-solid fa-folder text-amber-500"></i> <span id="moveCurrentLocationText">My Drive</span>
-          </span>
-        </div>
-      </div>
-
-      <!-- Bar Pencarian Folder Tujuan & Navigasi -->
-      <div class="px-6 pb-3 border-b border-slate-200 flex items-center gap-2">
-        <button id="moveBackBtn" onclick="navigateMoveBack()" title="Kembali ke folder sebelumnya"
-          class="hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition shrink-0">
-          <i class="fa-solid fa-arrow-left text-sm"></i>
-        </button>
-
-        <div id="moveFolderBreadcrumb" class="flex items-center gap-1.5 text-xs font-semibold text-slate-700 overflow-x-auto py-1 shrink-0 max-w-[190px]">
-          My Drive
-        </div>
-
-        <div class="flex-1 relative">
-          <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-          <input type="text" id="moveFolderSearch" oninput="filterMoveFolders()" placeholder="Cari folder tujuan..."
-            class="w-full bg-slate-100 focus:bg-white border border-transparent focus:border-blue-500 rounded-lg pl-8 pr-3 py-1.5 text-xs outline-none transition">
-        </div>
-      </div>
-
-      <!-- Daftar Folder Tujuan -->
-      <div id="moveFolderList" class="flex-1 overflow-y-auto px-3 py-2 divide-y divide-slate-50 min-h-[220px]">
-        <!-- Di-render via JS -->
-      </div>
-
-      <!-- Footer Info & Tombol Aksi -->
-      <div class="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div id="moveSelectedPathInfo" class="text-xs text-slate-500 flex items-center gap-1.5 truncate">
-          <i class="fa-solid fa-folder-open text-slate-400"></i>
-          <span>Tujuan: <strong id="moveTargetLabel" class="text-slate-700">My Drive</strong></span>
-        </div>
-
+  <!-- Modal Pratinjau File -->
+  <div id="previewModal" onclick="if(event.target === this) closeModal('previewModal')"
+    class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-3 sm:p-6">
+    <div class="bg-white rounded-2xl w-full max-w-4xl h-[82vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <h3 id="previewTitle" class="text-sm font-bold text-slate-800 truncate">Pratinjau File</h3>
         <div class="flex items-center gap-2 shrink-0">
-          <button onclick="closeModal('moveModal')" class="px-4 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50 rounded-lg transition">
-            Batal
-          </button>
-          <button id="moveConfirmBtn" onclick="submitMoveItem()" class="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-sm transition">
-            Pindahkan
-          </button>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- Modal Bagikan Item (File / Folder) -->
-  <div id="shareModal" onclick="if(event.target === this) closeModal('shareModal')" class="hidden fixed inset-0 bg-black/45 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
-
-      <!-- Header Modal -->
-      <div class="px-6 pt-5 pb-3 flex items-start justify-between gap-3">
-        <h3 id="shareModalTitle" class="text-lg font-bold text-slate-800 leading-snug break-words">Bagikan Item</h3>
-        <div class="flex items-center gap-1 shrink-0">
-          <button type="button" onclick="toggleShareHelp()" title="Info hak akses"
-            class="w-8 h-8 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center transition">
-            <i class="fa-regular fa-circle-question text-base"></i>
-          </button>
-          <button type="button" onclick="closeModal('shareModal')" title="Tutup"
-            class="w-8 h-8 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center transition">
-            <i class="fa-solid fa-xmark text-base"></i>
-          </button>
-        </div>
-      </div>
-
-      <!-- Catatan Bantuan Singkat (Toggle) -->
-      <div id="shareHelpBox" class="hidden mx-6 mb-3 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-800 leading-relaxed">
-        <strong>Viewer</strong> dapat melihat dan mengunduh item; <strong>Editor</strong> juga dapat mengubah atau mengelola item sesuai izin akun.
-      </div>
-
-      <!-- Konten Modal -->
-      <div class="px-6 pb-4 overflow-y-auto flex-1 space-y-5">
-
-        <!-- Tambah Orang / Email -->
-        <form onsubmit="submitAddShareUser(event)" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div class="flex-1 relative">
-            <input type="email" id="shareEmailInput" required placeholder="Tambahkan orang berdasarkan email..."
-              class="w-full bg-white border-2 border-blue-500 focus:border-blue-600 rounded-xl px-3.5 py-2 text-sm text-slate-800 outline-none transition">
-          </div>
-          <select id="shareUserRoleSelect" aria-label="Peran pengguna"
-            class="bg-slate-100 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer shrink-0">
-            <option value="viewer">Viewer</option>
-            <option value="editor">Editor</option>
-          </select>
-          <button type="submit" id="shareAddUserBtn"
-            class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0 flex items-center justify-center gap-1.5">
-            <i class="fa-solid fa-user-plus"></i> <span>Tambah</span>
-          </button>
-        </form>
-
-        <!-- Daftar Orang yang Memiliki Akses -->
-        <div>
-          <div class="flex items-center justify-between mb-2.5">
-            <h4 class="text-xs font-semibold text-slate-700">Orang yang memiliki akses</h4>
-            <div class="flex items-center gap-1.5 text-slate-400 text-xs">
-              <button type="button" onclick="copyCurrentShareLink()" title="Salin link" class="p-1 hover:text-slate-700 rounded transition">
-                <i class="fa-regular fa-copy"></i>
-              </button>
-            </div>
-          </div>
-
-          <div id="shareAccessList" class="space-y-2.5">
-            <!-- Di-render via JS -->
-          </div>
-        </div>
-
-        <!-- Akses Umum -->
-        <div>
-          <h4 class="text-xs font-semibold text-slate-700 mb-2.5">Akses umum</h4>
-          <div class="flex items-center justify-between gap-3 py-1.5">
-            <div class="flex items-center gap-3 min-w-0 flex-1">
-              <div id="shareGeneralIconWrap" class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                <i id="shareGeneralIcon" class="fa-solid fa-earth-americas text-sm"></i>
-              </div>
-              <div class="min-w-0 flex-1">
-                <select id="shareGeneralAccessSelect" onchange="changeGeneralAccess()" aria-label="Status akses umum"
-                  class="bg-transparent hover:bg-slate-100 font-semibold text-sm text-slate-800 rounded-lg px-1.5 py-0.5 -ml-1.5 outline-none cursor-pointer transition">
-                  <option value="anyone_with_link">Siapa saja yang memiliki link</option>
-                  <option value="restricted">Dibatasi</option>
-                </select>
-                <p id="shareGeneralDesc" class="text-xs text-slate-500 truncate mt-0.5">
-                  Siapa saja di internet yang memiliki link dapat melihat
-                </p>
-              </div>
-            </div>
-
-            <select id="shareGeneralRoleSelect" onchange="changeGeneralAccess()" aria-label="Peran akses umum"
-              class="bg-transparent hover:bg-slate-100 text-xs font-semibold text-slate-700 rounded-lg px-2 py-1 outline-none cursor-pointer shrink-0 transition">
-              <option value="viewer">Viewer</option>
-              <option value="editor">Editor</option>
-            </select>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Footer: Salin link di kiri bawah & Selesai di kanan bawah -->
-      <div class="px-6 py-4 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
-        <button type="button" onclick="copyCurrentShareLink()" id="shareCopyLinkBtn"
-          class="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-blue-700 transition">
-          <i class="fa-solid fa-link"></i> <span>Salin link</span>
-        </button>
-
-        <button type="button" onclick="closeModal('shareModal')"
-          class="px-6 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition">
-          Selesai
-        </button>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- Modal Preview File -->
-  <div id="previewModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-4xl w-full h-[85vh] flex flex-col overflow-hidden shadow-2xl">
-      <div class="px-6 py-3 border-b flex items-center justify-between">
-        <h3 id="previewTitle" class="font-semibold text-sm truncate pr-4">Pratinjau File</h3>
-        <div class="flex items-center gap-3">
-          <a id="previewDownloadBtn" href="#" target="_blank" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700">
-            <i class="fa-solid fa-download mr-1"></i> Unduh
+          <a id="previewDownloadBtn" href="#" target="_blank" rel="noopener noreferrer"
+            class="px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg transition flex items-center gap-1.5">
+            <i class="fa-solid fa-download"></i> Download
           </a>
-          <button onclick="closeModal('previewModal')" class="text-slate-500 hover:text-slate-800 text-lg">
+          <button type="button" onclick="closeModal('previewModal')"
+            class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
       </div>
-      <iframe id="previewFrame" src="" class="w-full flex-1 border-0 bg-slate-100" allow="autoplay"></iframe>
+      <div class="flex-1 bg-slate-100 overflow-hidden">
+        <iframe id="previewFrame" src="" class="w-full h-full border-0" allow="autoplay"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pindahkan (Atur -> Pindahkan) -->
+  <div id="moveModal" onclick="if(event.target === this) closeModal('moveModal')"
+    class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between gap-3 mb-2">
+        <h3 id="moveModalTitle" class="text-base font-bold text-slate-900 truncate">Pindahkan Item</h3>
+        <button type="button" onclick="closeModal('moveModal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-500 mb-3">
+        Lokasi saat ini: <span id="moveCurrentLocationText" class="font-semibold text-slate-700">My Drive</span>
+      </p>
+
+      <div class="relative mb-3">
+        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-2.5 text-slate-400 text-xs"></i>
+        <input id="moveFolderSearch" type="text" oninput="filterMoveFolders()" placeholder="Cari folder tujuan..."
+          class="w-full border border-slate-300 focus:border-blue-500 rounded-xl pl-9 pr-3 py-2 text-xs outline-none">
+      </div>
+
+      <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2 min-h-[1.5rem]">
+        <button id="moveBackBtn" type="button" onclick="navigateMoveBack()"
+          class="hidden px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 transition">
+          <i class="fa-solid fa-arrow-left"></i>
+        </button>
+        <div id="moveFolderBreadcrumb" class="truncate">My Drive</div>
+      </div>
+
+      <div id="moveFolderList" class="flex-1 overflow-y-auto border border-slate-200 rounded-2xl p-2 space-y-1 min-h-[180px]"></div>
+
+      <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+        <div class="text-xs text-slate-500 truncate">
+          Tujuan: <span id="moveTargetLabel" class="font-semibold text-blue-700">My Drive</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="closeModal('moveModal')"
+            class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+            Batal
+          </button>
+          <button type="button" onclick="submitMoveItem()"
+            class="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition">
+            Pindahkan ke Sini
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Bagikan File / Folder -->
+  <div id="shareModal" onclick="if(event.target === this) closeModal('shareModal')"
+    class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+      <div class="flex items-center justify-between gap-3">
+        <h3 id="shareModalTitle" class="text-base font-bold text-slate-900 truncate">Bagikan Item</h3>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="toggleShareHelp()" title="Bantuan berbagi"
+            class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition">
+            <i class="fa-regular fa-circle-question"></i>
+          </button>
+          <button type="button" onclick="closeModal('shareModal')"
+            class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="shareHelpBox" class="hidden bg-blue-50 border border-blue-100 rounded-2xl p-3 text-xs text-blue-800 leading-relaxed">
+        Tambahkan alamat email tertentu untuk memberi akses langsung, atau ubah Akses Umum agar siapa saja dengan link dapat melihat atau mengedit.
+      </div>
+
+      <!-- Tambah Akses Pengguna -->
+      <form onsubmit="submitAddShareUser(event)" class="flex items-center gap-2">
+        <input id="shareEmailInput" type="email" required placeholder="Tambahkan orang atau email..."
+          class="flex-1 border border-slate-300 focus:border-blue-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm outline-none">
+        <select id="shareUserRoleSelect"
+          class="border border-slate-300 focus:border-blue-500 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 bg-white outline-none">
+          <option value="viewer">Viewer</option>
+          <option value="editor">Editor</option>
+        </select>
+        <button type="submit"
+          class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition shrink-0">
+          Beri Akses
+        </button>
+      </form>
+
+      <!-- Daftar Pengguna yang Memiliki Akses -->
+      <div class="space-y-1">
+        <p class="text-xs font-semibold text-slate-700 mb-2">Orang yang memiliki akses</p>
+        <div id="shareAccessList" class="max-h-40 overflow-y-auto space-y-2 pr-1"></div>
+      </div>
+
+      <!-- Pengaturan Akses Umum -->
+      <div class="pt-3 border-t border-slate-200 space-y-2.5">
+        <p class="text-xs font-semibold text-slate-700">Akses umum</p>
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="shareGeneralIconWrap" class="w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+              <i id="shareGeneralIcon" class="fa-solid fa-lock text-sm"></i>
+            </div>
+            <div class="min-w-0">
+              <select id="shareGeneralAccessSelect" onchange="changeGeneralAccess()"
+                class="text-xs sm:text-sm font-semibold text-slate-800 bg-transparent outline-none cursor-pointer">
+                <option value="restricted">Dibatasi (Hanya yang diberi akses)</option>
+                <option value="anyone_with_link">Siapa saja yang memiliki link</option>
+              </select>
+              <p id="shareGeneralDesc" class="text-[11px] text-slate-500 truncate">
+                Hanya orang yang memiliki akses yang dapat membuka dengan link ini
+              </p>
+            </div>
+          </div>
+
+          <select id="shareGeneralRoleSelect" onchange="changeGeneralAccess()"
+            class="hidden border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white outline-none shrink-0">
+            <option value="viewer">Viewer</option>
+            <option value="editor">Editor</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Footer Modal Bagikan -->
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+        <button id="shareCopyLinkBtn" type="button" onclick="copyCurrentShareLink()"
+          class="px-3.5 py-2 border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-700 text-xs font-semibold rounded-xl transition flex items-center gap-2">
+          <i class="fa-solid fa-link"></i>
+          <span>Salin link</span>
+        </button>
+        <button type="button" onclick="closeModal('shareModal')"
+          class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition">
+          Selesai
+        </button>
+      </div>
     </div>
   </div>
 
   <!-- Modal Permohonan Izin Akses -->
-  <div id="requestAccessModal" onclick="if(event.target === this) closeModal('requestAccessModal')" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-      <div class="px-6 pt-5 pb-3 flex items-start justify-between gap-3 border-b border-slate-100">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <i class="fa-solid fa-lock"></i>
-          </div>
-          <div>
-            <h3 class="text-base font-bold text-slate-800">Memerlukan izin akses</h3>
-            <p id="reqAccessItemName" class="text-xs text-slate-500 truncate max-w-[250px]">Item dibatasi</p>
-          </div>
+  <div id="requestAccessModal" onclick="if(event.target === this) closeModal('requestAccessModal')"
+    class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <form onsubmit="submitRequestAccess(event)" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+          <i class="fa-solid fa-lock"></i>
         </div>
-        <button type="button" onclick="closeModal('requestAccessModal')" class="text-slate-400 hover:text-slate-700 p-1">
-          <i class="fa-solid fa-xmark text-base"></i>
-        </button>
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-slate-900">Akses Dibatasi</h3>
+          <p class="text-xs text-slate-500 truncate">
+            Item: <span id="reqAccessItemName" class="font-semibold text-slate-700">Item</span>
+          </p>
+        </div>
       </div>
 
-      <form onsubmit="submitRequestAccess(event)" class="p-6 space-y-4">
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Link ini belum dibuka untuk umum atau akun Anda belum ditambahkan oleh pemilik (<strong id="reqAccessOwnerEmail" class="text-slate-800">pemilik@clouddrive.local</strong>). Kirim permohonan akses agar pemilik dapat meninjau permintaan Anda.
-        </p>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Anda belum memiliki izin untuk membuka item ini. Kirimkan permohonan akses kepada pemilik (<span id="reqAccessOwnerEmail" class="font-semibold text-slate-800">pemilik@clouddrive.local</span>).
+      </p>
 
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Pesan (opsional)</label>
-          <textarea id="reqAccessNoteInput" rows="3" placeholder="Tuliskan alasan atau keperluan membuka file/folder ini..."
-            class="w-full border border-slate-300 focus:border-blue-500 rounded-xl px-3.5 py-2 text-xs text-slate-800 outline-none resize-none"></textarea>
-        </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Pesan / Catatan (Opsional)</label>
+        <textarea id="reqAccessNoteInput" rows="3" placeholder="Tuliskan alasan permohonan akses..."
+          class="w-full border border-slate-300 focus:border-blue-500 rounded-xl px-3.5 py-2 text-xs outline-none resize-none"></textarea>
+      </div>
 
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" onclick="closeModal('requestAccessModal')"
-            class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
-            Batal
-          </button>
-          <button type="submit" id="reqAccessSubmitBtn"
-            class="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm transition">
-            Minta akses
-          </button>
-        </div>
-      </form>
-    </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeModal('requestAccessModal')"
+          class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+          Tutup
+        </button>
+        <button type="submit"
+          class="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition">
+          Minta Akses
+        </button>
+      </div>
+    </form>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
