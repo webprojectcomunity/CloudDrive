@@ -178,14 +178,14 @@ let moveState = {
   selectedTargetName: ""
 };
 
-// State untuk fitur Bagikan
+// State untuk fitur Bagikan (default terkunci / restricted sebelum data server dimuat)
 let shareState = {
   itemId: null,
   itemType: "file",
   itemName: "",
   url: "",
   ownerEmail: "",
-  generalAccess: "anyone_with_link",
+  generalAccess: "restricted",
   generalRole: "viewer",
   sharedUsers: []
 };
@@ -242,7 +242,8 @@ async function callApi(payload) {
   try {
     const bodyData = {
       ...payload,
-      userId: payload.userId || currentUserId
+      userId: payload.userId || currentUserId,
+      userEmail: payload.userEmail || (currentUserSession && currentUserSession.email) || ""
     };
     const response = await fetch(API_URL, {
       method: "POST",
@@ -722,7 +723,7 @@ function renderShareModalData(data) {
   shareState.itemName = data.itemName || shareState.itemName;
   shareState.url = buildAppShareLink(shareState.itemId, shareState.itemType);
   shareState.ownerEmail = data.ownerEmail || shareState.ownerEmail || (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local";
-  shareState.generalAccess = data.generalAccess === "restricted" ? "restricted" : "anyone_with_link";
+  shareState.generalAccess = data.generalAccess === "anyone_with_link" ? "anyone_with_link" : "restricted";
   shareState.generalRole = data.generalRole === "editor" ? "editor" : "viewer";
   shareState.sharedUsers = Array.isArray(data.sharedUsers) ? data.sharedUsers : [];
 
@@ -829,7 +830,7 @@ async function openShareModal(itemId, itemType = "file", itemName = "") {
     itemName: itemName || (item && item.name) || "Item",
     url: buildAppShareLink(item || itemId, resolvedType),
     ownerEmail: (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local",
-    generalAccess: "anyone_with_link",
+    generalAccess: "restricted",
     generalRole: "viewer",
     sharedUsers: []
   };
@@ -892,7 +893,7 @@ async function changeGeneralAccess() {
 
   const accessSelect = document.getElementById("shareGeneralAccessSelect");
   const roleSelect = document.getElementById("shareGeneralRoleSelect");
-  const generalAccess = accessSelect ? accessSelect.value : "anyone_with_link";
+  const generalAccess = accessSelect ? accessSelect.value : "restricted";
   const generalRole = roleSelect ? roleSelect.value : "viewer";
 
   const data = await callApi({
