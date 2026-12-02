@@ -191,6 +191,14 @@ let shareState = {
   sharedUsers: []
 };
 
+// State untuk fitur Permohonan Izin Akses
+let pendingAccessRequest = {
+  itemId: null,
+  itemType: "file",
+  itemName: "",
+  ownerEmail: ""
+};
+
 window.onload = () => {
   loadPdfCacheFromStorage();
   if (API_URL.includes("MASUKKAN_URL")) {
@@ -276,7 +284,7 @@ async function loadHome() {
 
   const data = await callApi({
     action: "listHome",
-    loadingText: "Memuat file yang dibagikan dengan link..."
+    loadingText: "Memuat file & folder yang dibagikan dengan link..."
   });
   if (!data) return;
 
@@ -456,12 +464,12 @@ function renderItems(items) {
     const emptyTitle = isTrashView
       ? "Direktori sampah kosong"
       : activeNavTab === "home"
-        ? "Belum ada file yang dibagikan dengan link"
+        ? "Belum ada file atau folder yang dibagikan dengan link"
         : "Folder ini masih kosong";
     const emptyDesc = isTrashView
       ? "Item yang dihapus dari tampilan utama akan muncul di sini"
       : activeNavTab === "home"
-        ? "File milik pengguna lain yang diatur ke akses siapa saja yang memiliki link akan tampil di sini"
+        ? "File atau folder milik pengguna lain yang dibagikan dengan Anda akan tampil di sini"
         : 'Klik tombol "Baru" atau tarik file ke sini untuk mengunggah';
 
     container.innerHTML = `
@@ -681,7 +689,7 @@ function getActionMenuItems(item) {
 }
 
 // =========================================================================
-// LOGIKA SALIN LINK & MODAL BAGIKAN FILE / FOLDER (LINK HALAMAN WEB APLIKASI)
+// LOGIKA SALIN LINK, PERMOHONAN AKSES & MODAL BAGIKAN FILE / FOLDER
 // =========================================================================
 function buildAppShareLink(itemOrId, itemType = "file") {
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
@@ -756,6 +764,49 @@ async function copyCurrentShareLink() {
   }
 }
 
+function openRequestAccessModal(info = {}) {
+  pendingAccessRequest = {
+    itemId: info.itemId || "",
+    itemType: info.itemType || "file",
+    itemName: info.itemName || "Item",
+    ownerEmail: info.ownerEmail || "pemilik@clouddrive.local"
+  };
+
+  const nameEl = document.getElementById("reqAccessItemName");
+  const ownerEl = document.getElementById("reqAccessOwnerEmail");
+  const noteEl = document.getElementById("reqAccessNoteInput");
+
+  if (nameEl) nameEl.innerText = pendingAccessRequest.itemName;
+  if (ownerEl) ownerEl.innerText = pendingAccessRequest.ownerEmail;
+  if (noteEl) noteEl.value = "";
+
+  const modalEl = document.getElementById("requestAccessModal");
+  if (modalEl) modalEl.classList.remove("hidden");
+}
+
+async function submitRequestAccess(event) {
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
+  if (!pendingAccessRequest.itemId) return;
+
+  const noteEl = document.getElementById("reqAccessNoteInput");
+  const note = noteEl ? noteEl.value.trim() : "";
+
+  const res = await callApi({
+    action: "requestAccess",
+    id: pendingAccessRequest.itemId,
+    type: pendingAccessRequest.itemType,
+    note: note,
+    loadingText: "Mengirim permohonan izin akses..."
+  });
+
+  if (res) {
+    closeModal("requestAccessModal");
+    alert(`Permohonan akses untuk "${pendingAccessRequest.itemName}" telah dikirim ke pemilik.`);
+  }
+}
+
 async function openSharedTargetFromUrl(itemId, itemType = "file") {
   const info = await callApi({
     action: "getShareInfo",
@@ -765,22 +816,23 @@ async function openSharedTargetFromUrl(itemId, itemType = "file") {
   });
 
   if (!info) {
-    loadMyDrive();
+    await loadHome();
     return;
   }
 
-  if (info.generalAccess === "restricted") {
-    alert("Akses item ini dibatasi. Hubungi pemilik file untuk meminta izin.");
-    loadMyDrive();
+  if (info.accessDenied || info.generalAccess === "restricted") {
+    await loadHome();
+    openRequestAccessModal(info);
     return;
   }
 
-  if (itemType === "folder") {
-    await loadFolder(itemId, info.itemName || "Folder Bersama", false, "my_drive");
+  await loadHome();
+
+  if (itemType === "folder" || info.itemType === "folder") {
+    await loadFolder(itemId, info.itemName || "Folder Bersama", false, "home");
     return;
   }
 
-  await loadFolder(currentFolderId || "", null, true, "my_drive");
   const previewUrl = `https://drive.google.com/file/d/${itemId}/preview`;
   const downloadUrl = `https://drive.google.com/uc?export=download&id=${itemId}`;
   document.getElementById("previewTitle").innerText = info.itemName || "Pratinjau File";
