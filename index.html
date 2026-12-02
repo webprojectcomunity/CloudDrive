@@ -285,10 +285,29 @@
     </div>
   </div>
 
- <script>
+  <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbzlqHoDtxYfOhaDXlpu9750pS4FVIU7NUCms1WJNjMvbxC-e1ELc_oqi5hUhoZoXN00/exec";
     const TARGET_LANDING_URL = "landing.html";
     const SESSION_STORAGE_KEY = "clouddrive_user";
+    const LOGOUT_FLAG_KEY = "clouddrive_logged_out";
+
+    (function guardIndexForwardAfterLogout() {
+      function handlePageShow(event) {
+        try {
+          const isLoggedOut =
+            sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1" ||
+            !sessionStorage.getItem(SESSION_STORAGE_KEY);
+
+          if (event && event.persisted && isLoggedOut) {
+            window.location.replace("index.html");
+          }
+        } catch (e) {
+          // Abaikan jika storage diblokir
+        }
+      }
+
+      window.addEventListener("pageshow", handlePageShow);
+    })();
 
     function switchAuthTab(mode, scope = "all") {
       const isLogin = mode === "login";
@@ -417,17 +436,24 @@
     }
 
     function completeLoginSession(scope, user) {
-      const sessionData = {
+      const userSession = {
         id_user: user.id_user,
         name: user.name,
         email: user.email,
         loggedInAt: user.loggedInAt || new Date().toISOString()
       };
-      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
 
-      setFeedback(scope, `Login berhasil (${sessionData.id_user}). Mengalihkan ke landing.html...`, false);
+      try {
+        sessionStorage.removeItem(LOGOUT_FLAG_KEY);
+        localStorage.removeItem(LOGOUT_FLAG_KEY);
+        sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(userSession));
+      } catch (e) {
+        // Abaikan jika storage diblokir
+      }
+
+      setFeedback(scope, `Login berhasil (${userSession.id_user}). Mengalihkan ke landing.html...`, false);
       setTimeout(() => {
-        window.location.href = `${TARGET_LANDING_URL}?id_user=${encodeURIComponent(sessionData.id_user)}`;
+        window.location.replace(`${TARGET_LANDING_URL}?id_user=${encodeURIComponent(userSession.id_user)}`);
       }, 450);
     }
   </script>
