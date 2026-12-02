@@ -3,6 +3,7 @@
 // =========================================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbzlqHoDtxYfOhaDXlpu9750pS4FVIU7NUCms1WJNjMvbxC-e1ELc_oqi5hUhoZoXN00/exec";
 const SESSION_STORAGE_KEY = "clouddrive_user";
+const LOGOUT_FLAG_KEY = "clouddrive_logged_out";
 const LOGIN_PAGE_URL = "index.html";
 
 const STORAGE_LIMIT_GB = 10;
@@ -18,6 +19,7 @@ let activeMenuItemId = null;
 
 let currentUserSession = null;
 let currentUserId = "";
+let isSessionGuardActive = false;
 
 // Cache pratinjau halaman 1 PDF (key: nama/id file -> dataUrl gambar)
 const pdfThumbCache = new Map();
@@ -29,9 +31,28 @@ if (typeof pdfjsLib !== "undefined") {
 }
 
 // =========================================================================
-// SESI ID_USER & LOGOUT
+// SESI ID_USER, GUARD BACK/FORWARD & LOGOUT
 // =========================================================================
+function redirectToLoginPage() {
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.setItem(LOGOUT_FLAG_KEY, "1");
+    localStorage.setItem(LOGOUT_FLAG_KEY, String(Date.now()));
+  } catch (e) {
+    // Abaikan jika storage diblokir
+  }
+  window.location.replace(LOGIN_PAGE_URL);
+}
+
 function getActiveSession() {
+  try {
+    if (sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1") {
+      return null;
+    }
+  } catch (e) {
+    // Abaikan jika storage diblokir
+  }
+
   const params = new URLSearchParams(window.location.search);
   const queryIdUser = (params.get("id_user") || "").trim();
 
@@ -52,6 +73,85 @@ function getActiveSession() {
   return queryIdUser ? { id_user: queryIdUser, name: "Pengguna" } : null;
 }
 
+function enforceAuthenticatedSession(allowQueryFallback = true) {
+  const session = getActiveSession();
+  if (!session || !session.id_user) {
+    redirectToLoginPage();
+    return null;
+  }
+
+  if (!allowQueryFallback) {
+    try {
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) {
+        redirectToLoginPage();
+        return null;
+      }
+    } catch (e) {
+      redirectToLoginPage();
+      return null;
+    }
+  }
+
+  currentUserSession = session;
+  currentUserId = String(session.id_user).trim();
+
+  // Bersihkan parameter id_user di URL agar tidak mudah disalahgunakan saat navigasi history
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("id_user")) {
+      url.searchParams.delete("id_user");
+      window.history.replaceState({ guarded: true }, "", url.toString());
+    }
+  } catch (e) {
+    // Abaikan jika replaceState tidak didukung
+  }
+
+  return session;
+}
+
+function installHistoryGuards() {
+  if (isSessionGuardActive) return;
+  isSessionGuardActive = true;
+
+  try {
+    window.history.replaceState({ clouddrivePage: "landing", ts: Date.now() }, "", window.location.href);
+    window.history.pushState({ clouddriveGuard: true, ts: Date.now() }, "", window.location.href);
+  } catch (e) {
+    // Abaikan jika history API dibatasi
+  }
+
+  window.addEventListener("popstate", () => {
+    const active = enforceAuthenticatedSession(false);
+    if (!active) return;
+    try {
+      window.history.pushState({ clouddriveGuard: true, ts: Date.now() }, "", window.location.href);
+    } catch (e) {
+      // Abaikan
+    }
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    const loggedOutNow = (() => {
+      try {
+        return sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1" || !sessionStorage.getItem(SESSION_STORAGE_KEY);
+      } catch (e) {
+        return true;
+      }
+    })();
+
+    if (event.persisted || loggedOutNow) {
+      enforceAuthenticatedSession(false);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      enforceAuthenticatedSession(false);
+    }
+  });
+}
+
 function renderSessionBadge(session) {
   const badge = document.getElementById("userSessionBadge");
   const nameEl = document.getElementById("sessionUserName");
@@ -66,7 +166,14 @@ function renderSessionBadge(session) {
 
 function logoutUser() {
   const activeId = currentUserId || (getActiveSession() && getActiveSession().id_user) || "";
-  sessionStorage.removeItem(SESSION_STORAGE_KEY);
+
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.setItem(LOGOUT_FLAG_KEY, "1");
+    localStorage.setItem(LOGOUT_FLAG_KEY, String(Date.now()));
+  } catch (e) {
+    // Abaikan jika storage diblokir
+  }
 
   if (activeId && API_URL && !API_URL.includes("MASUKKAN_URL")) {
     fetch(API_URL, {
@@ -76,7 +183,7 @@ function logoutUser() {
     }).catch(() => {});
   }
 
-  window.location.href = LOGIN_PAGE_URL;
+  window.location.replace(LOGIN_PAGE_URL);
 }
 
 // =========================================================================
@@ -206,13 +313,10 @@ window.onload = () => {
     return;
   }
 
-  currentUserSession = getActiveSession();
-  if (!currentUserSession || !currentUserSession.id_user) {
-    window.location.href = LOGIN_PAGE_URL;
-    return;
-  }
+  const session = enforceAuthenticatedSession(true);
+  if (!session) return;
 
-  currentUserId = currentUserSession.id_user;
+  installHistoryGuards();
   renderSessionBadge(currentUserSession);
   renderStorageQuota(null);
 
