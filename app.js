@@ -1,13 +1,15 @@
 // =========================================================================
-// KONFIGURASI URL WEB APP GOOGLE APPS SCRIPT ANDA
+// KONFIGURASI URL WEB APP GOOGLE APPS SCRIPT & SESI
 // =========================================================================
 const API_URL = "https://script.google.com/macros/s/AKfycbzlqHoDtxYfOhaDXlpu9750pS4FVIU7NUCms1WJNjMvbxC-e1ELc_oqi5hUhoZoXN00/exec";
 const SESSION_STORAGE_KEY = "clouddrive_user";
 const LOGOUT_FLAG_KEY = "clouddrive_logged_out";
+const PENDING_SHARE_KEY = "clouddrive_pending_share";
 const LOGIN_PAGE_URL = "index.html";
 
 const STORAGE_LIMIT_GB = 10;
 const STORAGE_LIMIT_BYTES = STORAGE_LIMIT_GB * 1024 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 let currentFolderId = "1SoRNMaVW_ykiChJ4vk1JHtnI2RIercdP";
 let folderHistory = [];
@@ -21,7 +23,7 @@ let currentUserSession = null;
 let currentUserId = "";
 let isSessionGuardActive = false;
 
-// Cache pratinjau halaman 1 PDF (key: nama/id file -> dataUrl gambar)
+// Cache pratinjau halaman 1 PDF (key: id atau nama file -> dataUrl gambar)
 const pdfThumbCache = new Map();
 const PDF_CACHE_STORAGE_KEY = "clouddrive_pdf_thumbs_v1";
 
@@ -30,10 +32,60 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
+// State untuk fitur Atur -> Pindahkan
+let moveState = {
+  itemId: null,
+  itemType: null,
+  itemName: "",
+  currentLocationName: "My Drive",
+  browseStack: [],
+  folders: [],
+  selectedTargetId: null,
+  selectedTargetName: ""
+};
+
+// State untuk fitur Bagikan (default terkunci / restricted sebelum data server dimuat)
+let shareState = {
+  itemId: null,
+  itemType: "file",
+  itemName: "",
+  url: "",
+  ownerEmail: "",
+  generalAccess: "restricted",
+  generalRole: "viewer",
+  sharedUsers: []
+};
+
+// State untuk fitur Permohonan Izin Akses
+let pendingAccessRequest = {
+  itemId: null,
+  itemType: "file",
+  itemName: "",
+  ownerEmail: ""
+};
+
 // =========================================================================
-// SESI ID_USER, GUARD BACK/FORWARD & LOGOUT
+// SESI ID_USER, PENDING SHARE, GUARD BACK/FORWARD & LOGOUT
 // =========================================================================
+function savePendingShareFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const shareId = (params.get("shareId") || "").trim();
+    const type = (params.get("type") || "file").trim();
+
+    if (shareId) {
+      sessionStorage.setItem(
+        PENDING_SHARE_KEY,
+        JSON.stringify({ shareId, type, savedAt: Date.now() })
+      );
+    }
+  } catch (e) {
+    // Abaikan jika storage diblokir
+  }
+}
+
 function redirectToLoginPage() {
+  savePendingShareFromUrl();
   try {
     sessionStorage.removeItem(SESSION_STORAGE_KEY);
     sessionStorage.setItem(LOGOUT_FLAG_KEY, "1");
@@ -134,7 +186,10 @@ function installHistoryGuards() {
   window.addEventListener("pageshow", (event) => {
     const loggedOutNow = (() => {
       try {
-        return sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1" || !sessionStorage.getItem(SESSION_STORAGE_KEY);
+        return (
+          sessionStorage.getItem(LOGOUT_FLAG_KEY) === "1" ||
+          !sessionStorage.getItem(SESSION_STORAGE_KEY)
+        );
       } catch (e) {
         return true;
       }
@@ -187,7 +242,7 @@ function logoutUser() {
 }
 
 // =========================================================================
-// INDIKATOR KUOTA PENYIMPANAN (BATAS 10 GB)
+// INDIKATOR KUOTA PENYIMPANAN (BATAS 10 GB) & CACHE THUMBNAIL PDF
 // =========================================================================
 function formatQuotaGb(bytes) {
   const safeBytes = Math.max(0, Number(bytes) || 0);
@@ -225,8 +280,7 @@ function renderStorageQuota(storage) {
     barEl.classList.add("bg-blue-600");
   }
 
-  const usedFormatted = formatQuotaGb(usedBytes);
-  textEl.innerHTML = `${usedFormatted} GB dari ${limitGb} GB telah digunakan`;
+  textEl.innerHTML = `${formatQuotaGb(usedBytes)} GB dari ${limitGb} GB telah digunakan`;
 }
 
 function loadPdfCacheFromStorage() {
@@ -265,7 +319,7 @@ async function renderPdfFirstPageToDataUrl(pdfSource) {
     canvas.height = Math.max(1, Math.floor(viewport.height));
 
     const ctx = canvas.getContext("2d");
-    await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+    await page.render({ canvasContext: ctx, viewport }).promise;
 
     return canvas.toDataURL("image/jpeg", 0.82);
   } catch (err) {
@@ -274,40 +328,12 @@ async function renderPdfFirstPageToDataUrl(pdfSource) {
   }
 }
 
-// State untuk fitur Atur -> Pindahkan
-let moveState = {
-  itemId: null,
-  itemType: null,
-  itemName: "",
-  currentLocationName: "My Drive",
-  browseStack: [],
-  folders: [],
-  selectedTargetId: null,
-  selectedTargetName: ""
-};
-
-// State untuk fitur Bagikan (default terkunci / restricted sebelum data server dimuat)
-let shareState = {
-  itemId: null,
-  itemType: "file",
-  itemName: "",
-  url: "",
-  ownerEmail: "",
-  generalAccess: "restricted",
-  generalRole: "viewer",
-  sharedUsers: []
-};
-
-// State untuk fitur Permohonan Izin Akses
-let pendingAccessRequest = {
-  itemId: null,
-  itemType: "file",
-  itemName: "",
-  ownerEmail: ""
-};
-
-window.onload = () => {
+// =========================================================================
+// INISIALISASI HALAMAN & EVENT LISTENER DOM
+// =========================================================================
+function initApp() {
   loadPdfCacheFromStorage();
+
   if (API_URL.includes("MASUKKAN_URL")) {
     alert("Harap masukkan URL Web App Google Apps Script Anda pada variabel API_URL di dalam app.js.");
     return;
@@ -320,6 +346,31 @@ window.onload = () => {
   renderSessionBadge(currentUserSession);
   renderStorageQuota(null);
 
+  const searchInputEl = document.getElementById("searchInput");
+  if (searchInputEl) {
+    searchInputEl.addEventListener("input", (e) => {
+      const q = e.target.value.toLowerCase();
+      const filtered = allItems.filter(item => item.name.toLowerCase().includes(q));
+      renderItems(filtered);
+    });
+  }
+
+  const dropZone = document.getElementById("dropZone");
+  if (dropZone) {
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (!isTrashView) dropZone.classList.add("drop-active");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drop-active"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drop-active");
+      if (!isTrashView && e.dataTransfer && e.dataTransfer.files.length > 0) {
+        handleFilesSelected(e.dataTransfer.files);
+      }
+    });
+  }
+
   const urlParams = new URLSearchParams(window.location.search);
   const sharedTargetId = (urlParams.get("shareId") || "").trim();
   const sharedTargetType = (urlParams.get("type") || "file").trim();
@@ -329,10 +380,14 @@ window.onload = () => {
   } else {
     loadMyDrive();
   }
-};
+}
 
+window.addEventListener("DOMContentLoaded", initApp);
 window.addEventListener("resize", hideFloatingMenu);
 
+// =========================================================================
+// NAVIGASI FOLDER, BERANDA, KOMPUTER & SAMPAH
+// =========================================================================
 function setActiveNav(tabName) {
   activeNavTab = tabName;
   isTrashView = tabName === "trash";
@@ -502,6 +557,9 @@ function renderBreadcrumb() {
   }).join("");
 }
 
+// =========================================================================
+// RENDER ITEM (GRID & LIST), IKON & FLOATING MENU
+// =========================================================================
 function isImageFile(item) {
   if (item.type !== "file") return false;
   const mime = item.mimeType || "";
@@ -559,6 +617,30 @@ function renderOwnerCell(item) {
   `;
 }
 
+function renderThumbnailMedia(item, sizeClass, iconClass) {
+  if (isImageFile(item)) {
+    return `
+      <div class="${sizeClass} rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+        <img src="${getThumbnailUrl(item)}" class="w-full h-full object-cover transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+        <div class="hidden w-full h-full items-center justify-center text-purple-400 ${iconClass}">
+          <i class="fa-solid fa-file-image"></i>
+        </div>
+      </div>
+    `;
+  }
+  if (isPdfFile(item)) {
+    return `
+      <div class="${sizeClass} rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+        <img src="${getPdfPreviewSrc(item)}" class="w-full h-full object-cover object-top transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+        <div class="hidden w-full h-full items-center justify-center text-red-500 ${iconClass}">
+          <i class="fa-solid fa-file-pdf"></i>
+        </div>
+      </div>
+    `;
+  }
+  return null;
+}
+
 function renderItems(items) {
   hideFloatingMenu();
   const container = document.getElementById("itemsContainer");
@@ -600,40 +682,29 @@ function renderItems(items) {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 text-sm">
-            ${items.map(item => `
-              <tr class="hover:bg-slate-50/80 transition group">
-                <td class="py-3.5 px-4 flex items-center gap-3 cursor-pointer" onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')">
-                  ${isImageFile(item) ? `
-                    <div class="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
-                      <img src="${getThumbnailUrl(item)}" class="w-full h-full object-cover transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                      <div class="hidden w-full h-full items-center justify-center text-purple-400 text-base">
-                        <i class="fa-solid fa-file-image"></i>
-                      </div>
-                    </div>
-                  ` : isPdfFile(item) ? `
-                    <div class="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
-                      <img src="${getPdfPreviewSrc(item)}" class="w-full h-full object-cover transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                      <div class="hidden w-full h-full items-center justify-center text-red-500 text-base">
-                        <i class="fa-solid fa-file-pdf"></i>
-                      </div>
-                    </div>
-                  ` : getFileIcon(item)}
-                  <span class="font-medium text-slate-700 group-hover:text-blue-600 truncate max-w-[180px] sm:max-w-md">${escapeHtml(item.name)}</span>
-                </td>
-                <td class="py-3.5 px-4 hidden md:table-cell">
-                  ${renderOwnerCell(item)}
-                </td>
-                <td class="py-3.5 px-4 text-slate-500 text-xs hidden sm:table-cell">
-                  ${new Date(item.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
-                </td>
-                <td class="py-3.5 px-4 text-slate-500 text-xs hidden lg:table-cell font-mono">${escapeHtml(item.size)}</td>
-                <td class="py-3.5 px-4 text-right whitespace-nowrap pr-4">
-                  <button onclick="openFloatingMenu(event, '${escapeAttr(item.id)}')" title="Opsi lainnya" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition">
-                    <i class="fa-solid fa-ellipsis-vertical"></i>
-                  </button>
-                </td>
-              </tr>
-            `).join("")}
+            ${items.map(item => {
+              const listThumb = renderThumbnailMedia(item, "w-8 h-8", "text-base");
+              return `
+                <tr class="hover:bg-slate-50/80 transition group">
+                  <td class="py-3.5 px-4 flex items-center gap-3 cursor-pointer" onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')">
+                    ${listThumb || getFileIcon(item)}
+                    <span class="font-medium text-slate-700 group-hover:text-blue-600 truncate max-w-[180px] sm:max-w-md">${escapeHtml(item.name)}</span>
+                  </td>
+                  <td class="py-3.5 px-4 hidden md:table-cell">
+                    ${renderOwnerCell(item)}
+                  </td>
+                  <td class="py-3.5 px-4 text-slate-500 text-xs hidden sm:table-cell">
+                    ${new Date(item.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                  </td>
+                  <td class="py-3.5 px-4 text-slate-500 text-xs hidden lg:table-cell font-mono">${escapeHtml(item.size)}</td>
+                  <td class="py-3.5 px-4 text-right whitespace-nowrap pr-4">
+                    <button onclick="openFloatingMenu(event, '${escapeAttr(item.id)}')" title="Opsi lainnya" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition">
+                      <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </button>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
           </tbody>
         </table>
       </div>
@@ -641,42 +712,51 @@ function renderItems(items) {
   } else {
     container.innerHTML = `
       <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        ${items.map(item => `
-          <div class="bg-white border border-slate-200 rounded-2xl p-3 hover:shadow-md transition-all flex flex-col justify-between min-w-0 group">
-            <div class="flex items-center justify-between gap-1.5 mb-2 min-w-0">
-              <div class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')">
-                <span class="shrink-0">${getFileIcon(item)}</span>
-                <span class="text-xs font-semibold text-slate-700 group-hover:text-blue-600 truncate">${escapeHtml(item.name)}</span>
+        ${items.map(item => {
+          const isMedia = isImageFile(item) || isPdfFile(item);
+          const mediaHtml = isImageFile(item)
+            ? `
+              <img src="${getThumbnailUrl(item)}" class="w-full h-full object-cover transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+              <div class="hidden w-full h-full items-center justify-center text-purple-400 text-4xl">
+                <i class="fa-solid fa-file-image"></i>
               </div>
-              <button onclick="openFloatingMenu(event, '${escapeAttr(item.id)}')" title="Opsi lainnya" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition shrink-0">
-                <i class="fa-solid fa-ellipsis-vertical"></i>
-              </button>
-            </div>
-
-            <div onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')" class="cursor-pointer flex flex-col items-center justify-center h-32 bg-slate-50/70 hover:bg-slate-50 rounded-xl border border-slate-100 overflow-hidden relative mb-2">
-              ${isImageFile(item) ? `
-                <img src="${getThumbnailUrl(item)}" class="w-full h-full object-cover transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                <div class="hidden w-full h-full items-center justify-center text-purple-400 text-4xl">
-                  <i class="fa-solid fa-file-image"></i>
-                </div>
-              ` : isPdfFile(item) ? `
+            `
+            : isPdfFile(item)
+              ? `
                 <img src="${getPdfPreviewSrc(item)}" class="w-full h-full object-cover object-top transition-transform group-hover:scale-105" alt="${escapeAttr(item.name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                 <div class="hidden w-full h-full items-center justify-center text-red-500 text-4xl">
                   <i class="fa-solid fa-file-pdf"></i>
                 </div>
-              ` : `
+              `
+              : `
                 <div class="text-4xl text-slate-400 drop-shadow-sm py-2">
                   ${getFileIconLarge(item)}
                 </div>
-              `}
-            </div>
+              `;
 
-            <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-mono">
-              <span class="truncate">${escapeHtml(item.size)}</span>
-              <span class="shrink-0 ml-2">${new Date(item.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}</span>
+          return `
+            <div class="bg-white border border-slate-200 rounded-2xl p-3 hover:shadow-md transition-all flex flex-col justify-between min-w-0 group">
+              <div class="flex items-center justify-between gap-1.5 mb-2 min-w-0">
+                <div class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')">
+                  <span class="shrink-0">${getFileIcon(item)}</span>
+                  <span class="text-xs font-semibold text-slate-700 group-hover:text-blue-600 truncate">${escapeHtml(item.name)}</span>
+                </div>
+                <button onclick="openFloatingMenu(event, '${escapeAttr(item.id)}')" title="Opsi lainnya" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition shrink-0">
+                  <i class="fa-solid fa-ellipsis-vertical"></i>
+                </button>
+              </div>
+
+              <div onclick="handleItemClick('${escapeAttr(item.id)}', '${escapeAttr(item.type)}')" class="cursor-pointer flex flex-col items-center justify-center h-32 ${isMedia ? '' : 'p-1 '}bg-slate-50/70 hover:bg-slate-50 rounded-xl border border-slate-100 overflow-hidden relative mb-2">
+                ${mediaHtml}
+              </div>
+
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                <span class="truncate">${escapeHtml(item.size)}</span>
+                <span class="shrink-0 ml-2">${new Date(item.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}</span>
+              </div>
             </div>
-          </div>
-        `).join("")}
+          `;
+        }).join("")}
       </div>
     `;
   }
@@ -780,16 +860,16 @@ function getActionMenuItems(item) {
         <i class="fa-solid fa-trash-can text-red-400 w-4"></i> Pindahkan ke Sampah
       </button>
     `;
-  } else {
-    return `
-      <button onclick="hideFloatingMenu(); restoreItemConfirm('${safeId}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-emerald-700 hover:bg-emerald-50 flex items-center gap-2.5 font-medium">
-        <i class="fa-solid fa-rotate-left text-emerald-500 w-4"></i> Pulihkan
-      </button>
-      <button onclick="hideFloatingMenu(); deletePermanentConfirm('${safeId}', '${safeType}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-red-700 hover:bg-red-50 flex items-center gap-2.5 font-bold">
-        <i class="fa-solid fa-trash-can text-red-500 w-4"></i> Hapus Permanen
-      </button>
-    `;
   }
+
+  return `
+    <button onclick="hideFloatingMenu(); restoreItemConfirm('${safeId}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-emerald-700 hover:bg-emerald-50 flex items-center gap-2.5 font-medium">
+      <i class="fa-solid fa-rotate-left text-emerald-500 w-4"></i> Pulihkan
+    </button>
+    <button onclick="hideFloatingMenu(); deletePermanentConfirm('${safeId}', '${safeType}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-red-700 hover:bg-red-50 flex items-center gap-2.5 font-bold">
+      <i class="fa-solid fa-trash-can text-red-500 w-4"></i> Hapus Permanen
+    </button>
+  `;
 }
 
 // =========================================================================
@@ -1241,11 +1321,7 @@ function renderMoveBrowseHeader() {
   const crumb = document.getElementById("moveFolderBreadcrumb");
 
   if (backBtn) {
-    if (moveState.browseStack.length > 1) {
-      backBtn.classList.remove("hidden");
-    } else {
-      backBtn.classList.add("hidden");
-    }
+    backBtn.classList.toggle("hidden", moveState.browseStack.length <= 1);
   }
 
   const topLevel = moveState.browseStack[moveState.browseStack.length - 1];
@@ -1351,11 +1427,11 @@ async function submitMoveItem() {
 }
 
 // =========================================================================
-// LOGIKA DOWNLOAD FOLDER (.ZIP / .RAR)
+// LOGIKA DOWNLOAD FOLDER (.ZIP / .RAR), PRATINJAU, UPLOAD & CRUD ITEM
 // =========================================================================
 async function downloadFolderArchive(folderId, folderName, ext = "zip") {
   if (typeof JSZip === "undefined") {
-    alert("Library JSZip belum termuat. Periksa koneksi internet atau tag script JSZip di index.html.");
+    alert("Library JSZip belum termuat. Periksa koneksi internet atau tag script JSZip di landing.html.");
     return;
   }
 
@@ -1426,27 +1502,22 @@ function handleItemClick(id, type) {
   }
 }
 
-function getFileIcon(item) {
-  if (item.type === "folder") return '<i class="fa-solid fa-folder text-amber-400 text-base"></i>';
+function getFileIcon(item, large = false) {
+  const size = large ? "text-5xl" : "text-base";
+  const fallbackColor = large ? "text-slate-300" : "text-slate-400";
+  if (item.type === "folder") return `<i class="fa-solid fa-folder text-amber-400 ${size}"></i>`;
   const mime = item.mimeType || "";
-  if (mime.includes("image")) return '<i class="fa-solid fa-file-image text-purple-500 text-base"></i>';
-  if (mime.includes("pdf")) return '<i class="fa-solid fa-file-pdf text-red-500 text-base"></i>';
-  if (mime.includes("spreadsheet") || mime.includes("excel") || mime.includes("csv")) return '<i class="fa-solid fa-file-excel text-emerald-600 text-base"></i>';
-  if (mime.includes("word") || mime.includes("document")) return '<i class="fa-solid fa-file-word text-blue-600 text-base"></i>';
-  if (mime.includes("video")) return '<i class="fa-solid fa-file-video text-pink-500 text-base"></i>';
-  if (mime.includes("zip") || mime.includes("rar")) return '<i class="fa-solid fa-file-zipper text-orange-500 text-base"></i>';
-  return '<i class="fa-solid fa-file text-slate-400 text-base"></i>';
+  if (mime.includes("image")) return `<i class="fa-solid fa-file-image text-purple-500 ${size}"></i>`;
+  if (mime.includes("pdf")) return `<i class="fa-solid fa-file-pdf text-red-500 ${size}"></i>`;
+  if (mime.includes("spreadsheet") || mime.includes("excel") || mime.includes("csv")) return `<i class="fa-solid fa-file-excel text-emerald-600 ${size}"></i>`;
+  if (mime.includes("word") || mime.includes("document")) return `<i class="fa-solid fa-file-word text-blue-600 ${size}"></i>`;
+  if (mime.includes("video")) return `<i class="fa-solid fa-file-video text-pink-500 ${size}"></i>`;
+  if (mime.includes("zip") || mime.includes("rar")) return `<i class="fa-solid fa-file-zipper text-orange-500 ${size}"></i>`;
+  return `<i class="fa-solid fa-file ${fallbackColor} ${size}"></i>`;
 }
 
 function getFileIconLarge(item) {
-  if (item.type === "folder") return '<i class="fa-solid fa-folder text-amber-400 text-5xl"></i>';
-  const mime = item.mimeType || "";
-  if (mime.includes("pdf")) return '<i class="fa-solid fa-file-pdf text-red-500 text-5xl"></i>';
-  if (mime.includes("spreadsheet") || mime.includes("excel") || mime.includes("csv")) return '<i class="fa-solid fa-file-excel text-emerald-600 text-5xl"></i>';
-  if (mime.includes("word") || mime.includes("document")) return '<i class="fa-solid fa-file-word text-blue-600 text-5xl"></i>';
-  if (mime.includes("video")) return '<i class="fa-solid fa-file-video text-pink-500 text-5xl"></i>';
-  if (mime.includes("zip") || mime.includes("rar")) return '<i class="fa-solid fa-file-zipper text-orange-500 text-5xl"></i>';
-  return '<i class="fa-solid fa-file text-slate-300 text-5xl"></i>';
+  return getFileIcon(item, true);
 }
 
 function triggerFileUpload() {
@@ -1458,7 +1529,7 @@ function triggerFileUpload() {
 
 async function handleFilesSelected(files) {
   for (const file of files) {
-    if (file.size > 25 * 1024 * 1024) {
+    if (file.size > MAX_UPLOAD_BYTES) {
       alert(`File "${file.name}" melebihi batas maksimal 25MB untuk unggahan via Apps Script.`);
       continue;
     }
@@ -1570,31 +1641,6 @@ async function deletePermanentConfirm(id, type, name) {
     loadingText: "Menghapus permanen dari Drive..."
   });
   loadTrash();
-}
-
-const searchInputEl = document.getElementById("searchInput");
-if (searchInputEl) {
-  searchInputEl.addEventListener("input", (e) => {
-    const q = e.target.value.toLowerCase();
-    const filtered = allItems.filter(item => item.name.toLowerCase().includes(q));
-    renderItems(filtered);
-  });
-}
-
-const dropZone = document.getElementById("dropZone");
-if (dropZone) {
-  dropZone.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    if (!isTrashView) dropZone.classList.add("drop-active");
-  });
-  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drop-active"));
-  dropZone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dropZone.classList.remove("drop-active");
-    if (!isTrashView && e.dataTransfer && e.dataTransfer.files.length > 0) {
-      handleFilesSelected(e.dataTransfer.files);
-    }
-  });
 }
 
 function toggleNewMenu(event) {
