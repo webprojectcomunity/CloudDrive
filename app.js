@@ -32,6 +32,83 @@ if (typeof pdfjsLib !== "undefined") {
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
+// =========================================================================
+// LOCALDRIVE CACHE (STALE-WHILE-REVALIDATE PER USER & DIREKTORI)
+// =========================================================================
+const LOCAL_DRIVE_CACHE_KEY = "clouddrive_local_cache_v1";
+const LOCAL_DRIVE_CACHE_TTL_MS = 5 * 60 * 1000; // 5 menit
+const localDriveMemoryCache = new Map();
+const backgroundSyncKeys = new Set();
+
+function getLocalDriveCacheKey(viewKey, userId = currentUserId) {
+  return `${String(userId || "guest").trim()}::${String(viewKey || "default").trim()}`;
+}
+
+function loadLocalDriveCacheFromStorage() {
+  try {
+    const raw = localStorage.getItem(LOCAL_DRIVE_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      Object.entries(parsed).forEach(([key, entry]) => {
+        if (entry && typeof entry === "object" && "data" in entry) {
+          localDriveMemoryCache.set(key, entry);
+        }
+      });
+    }
+  } catch (e) {
+    // Abaikan jika storage penuh atau diblokir
+  }
+}
+
+function persistLocalDriveCacheToStorage() {
+  try {
+    const entries = Array.from(localDriveMemoryCache.entries())
+      .sort((a, b) => (b[1].savedAt || 0) - (a[1].savedAt || 0))
+      .slice(0, 40);
+    localStorage.setItem(LOCAL_DRIVE_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch (e) {
+    // Abaikan jika kuota localStorage penuh
+  }
+}
+
+function getCachedDriveView(viewKey, allowExpired = true) {
+  const fullKey = getLocalDriveCacheKey(viewKey);
+  let entry = localDriveMemoryCache.get(fullKey);
+
+  if (!entry) {
+    loadLocalDriveCacheFromStorage();
+    entry = localDriveMemoryCache.get(fullKey);
+  }
+
+  if (!entry || !entry.data) return null;
+  const age = Date.now() - Number(entry.savedAt || 0);
+  if (!allowExpired && age > LOCAL_DRIVE_CACHE_TTL_MS) {
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedDriveView(viewKey, data) {
+  if (!data) return;
+  const fullKey = getLocalDriveCacheKey(viewKey);
+  localDriveMemoryCache.set(fullKey, {
+    data: data,
+    savedAt: Date.now()
+  });
+  persistLocalDriveCacheToStorage();
+}
+
+function invalidateLocalDriveCache(userId = currentUserId) {
+  const prefix = `${String(userId || "guest").trim()}::`;
+  Array.from(localDriveMemoryCache.keys()).forEach((key) => {
+    if (key.startsWith(prefix)) {
+      localDriveMemoryCache.delete(key);
+    }
+  });
+  persistLocalDriveCacheToStorage();
+}
+
 // State untuk fitur Atur -> Pindahkan
 let moveState = {
   itemId: null,
@@ -342,9 +419,12 @@ function initApp() {
   const session = enforceAuthenticatedSession(true);
   if (!session) return;
 
+  loadLocalDriveCacheFromStorage();
   installHistoryGuards();
   renderSessionBadge(currentUserSession);
-  renderStorageQuota(null);
+
+  const initialCached = getCachedDriveView("folder:my_drive:root", true);
+  renderStorageQuota(initialCached && initialCached.storage ? initialCached.storage : null);
 
   const searchInputEl = document.getElementById("searchInput");
   if (searchInputEl) {
@@ -386,7 +466,7 @@ window.addEventListener("DOMContentLoaded", initApp);
 window.addEventListener("resize", hideFloatingMenu);
 
 // =========================================================================
-// NAVIGASI FOLDER, BERANDA, KOMPUTER & SAMPAH
+// NAVIGASI FOLDER, BERANDA, KOMPUTER & SAMPAH (DENGAN LOCALDRIVE CACHE)
 // =========================================================================
 function setActiveNav(tabName) {
   activeNavTab = tabName;
@@ -407,8 +487,11 @@ function setActiveNav(tabName) {
   if (navTrash) navTrash.className = tabName === "trash" ? activeRedClass : baseClass;
 }
 
-async function callApi(payload) {
-  showLoader(true, payload.loadingText || "Memproses...");
+async function callApi(payload, options = {}) {
+  const silent = Boolean(options.silent);
+  if (!silent) {
+    showLoader(true, payload.loadingText || "Memproses...");
+  }
   try {
     const bodyData = {
       ...payload,
@@ -423,57 +506,34 @@ async function callApi(payload) {
     if (res.status === "error") throw new Error(res.message);
     return res.data;
   } catch (err) {
-    alert("Terjadi kesalahan: " + err.message);
+    if (!silent) {
+      alert("Terjadi kesalahan: " + err.message);
+    }
     console.error(err);
     return null;
   } finally {
-    showLoader(false);
+    if (!silent) {
+      showLoader(false);
+    }
   }
 }
 
-async function loadHome() {
-  hideFloatingMenu();
-  setActiveNav("home");
-  folderHistory = [{ id: "", name: "Beranda" }];
+function applyDriveListData(data, folderName = null, isBack = false, targetTab = null, isHome = false, isTrash = false) {
+  if (!data) return;
 
-  const breadcrumbEl = document.getElementById("breadcrumb");
-  if (breadcrumbEl) {
-    breadcrumbEl.innerHTML = `<span class="font-bold text-slate-900">Beranda</span>`;
+  if (isTrash) {
+    allItems = Array.isArray(data.items) ? data.items : [];
+    renderStorageQuota(data.storage);
+    renderItems(allItems);
+    return;
   }
 
-  const data = await callApi({
-    action: "listHome",
-    loadingText: "Memuat file & folder yang dibagikan dengan link..."
-  });
-  if (!data) return;
-
-  allItems = Array.isArray(data.items) ? data.items : [];
-  renderStorageQuota(data.storage);
-  renderItems(allItems);
-}
-
-async function loadMyDrive() {
-  folderHistory = [];
-  await loadFolder("", "Drive Saya", false, "my_drive");
-}
-
-async function loadComputer() {
-  folderHistory = [];
-  await loadFolder("", "Komputer", false, "computer");
-}
-
-async function loadFolder(folderId, folderName = null, isBack = false, scope = null) {
-  hideFloatingMenu();
-  const targetTab = scope || (activeNavTab === "home" || activeNavTab === "trash" ? "my_drive" : activeNavTab);
-  setActiveNav(targetTab);
-
-  const data = await callApi({
-    action: "list",
-    folderId: folderId,
-    scope: targetTab,
-    loadingText: "Memuat file & folder..."
-  });
-  if (!data) return;
+  if (isHome) {
+    allItems = Array.isArray(data.items) ? data.items : [];
+    renderStorageQuota(data.storage);
+    renderItems(allItems);
+    return;
+  }
 
   currentFolderId = data.currentFolderId;
   allItems = Array.isArray(data.items) ? data.items : [];
@@ -494,11 +554,104 @@ async function loadFolder(folderId, folderName = null, isBack = false, scope = n
     }
   }
 
-  renderBreadcrumb();
+  if (targetTab) {
+    renderBreadcrumb();
+  }
   renderItems(allItems);
 }
 
-async function loadTrash() {
+async function syncDriveViewInBackground(cacheKey, requestPayload, onFreshData) {
+  const fullKey = getLocalDriveCacheKey(cacheKey);
+  if (backgroundSyncKeys.has(fullKey)) return;
+  backgroundSyncKeys.add(fullKey);
+
+  try {
+    const freshData = await callApi(requestPayload, { silent: true });
+    if (freshData) {
+      setCachedDriveView(cacheKey, freshData);
+      if (typeof onFreshData === "function") {
+        onFreshData(freshData);
+      }
+    }
+  } finally {
+    backgroundSyncKeys.delete(fullKey);
+  }
+}
+
+async function loadHome(forceRefresh = false) {
+  hideFloatingMenu();
+  setActiveNav("home");
+  folderHistory = [{ id: "", name: "Beranda" }];
+
+  const breadcrumbEl = document.getElementById("breadcrumb");
+  if (breadcrumbEl) {
+    breadcrumbEl.innerHTML = `<span class="font-bold text-slate-900">Beranda</span>`;
+  }
+
+  const cacheKey = "home";
+  const payload = {
+    action: "listHome",
+    loadingText: "Memuat file & folder yang dibagikan dengan link..."
+  };
+
+  const cached = !forceRefresh ? getCachedDriveView(cacheKey, true) : null;
+  if (cached) {
+    applyDriveListData(cached, null, false, null, true, false);
+    syncDriveViewInBackground(cacheKey, payload, (fresh) => {
+      if (activeNavTab === "home") {
+        applyDriveListData(fresh, null, false, null, true, false);
+      }
+    });
+    return;
+  }
+
+  const data = await callApi(payload);
+  if (!data) return;
+  setCachedDriveView(cacheKey, data);
+  applyDriveListData(data, null, false, null, true, false);
+}
+
+async function loadMyDrive(forceRefresh = false) {
+  folderHistory = [];
+  await loadFolder("", "Drive Saya", false, "my_drive", forceRefresh);
+}
+
+async function loadComputer(forceRefresh = false) {
+  folderHistory = [];
+  await loadFolder("", "Komputer", false, "computer", forceRefresh);
+}
+
+async function loadFolder(folderId, folderName = null, isBack = false, scope = null, forceRefresh = false) {
+  hideFloatingMenu();
+  const targetTab = scope || (activeNavTab === "home" || activeNavTab === "trash" ? "my_drive" : activeNavTab);
+  setActiveNav(targetTab);
+
+  const cacheKey = `folder:${targetTab}:${folderId || "root"}`;
+  const payload = {
+    action: "list",
+    folderId: folderId,
+    scope: targetTab,
+    loadingText: "Memuat file & folder..."
+  };
+
+  const cached = !forceRefresh ? getCachedDriveView(cacheKey, true) : null;
+  if (cached) {
+    applyDriveListData(cached, folderName, isBack, targetTab, false, false);
+    syncDriveViewInBackground(cacheKey, payload, (fresh) => {
+      if (activeNavTab === targetTab && String(currentFolderId) === String(fresh.currentFolderId)) {
+        applyDriveListData(fresh, folderName, true, targetTab, false, false);
+      }
+    });
+    return;
+  }
+
+  const data = await callApi(payload);
+  if (!data) return;
+  setCachedDriveView(cacheKey, data);
+  applyDriveListData(data, folderName, isBack, targetTab, false, false);
+}
+
+async function loadTrash(forceRefresh = false) {
   hideFloatingMenu();
   setActiveNav("trash");
   folderHistory = [];
@@ -506,14 +659,28 @@ async function loadTrash() {
   if (breadcrumbEl) {
     breadcrumbEl.innerHTML = `<span class="font-bold text-slate-900">Sampah</span>`;
   }
-  const data = await callApi({
+
+  const cacheKey = "trash";
+  const payload = {
     action: "listTrash",
     loadingText: "Memuat direktori sampah..."
-  });
+  };
+
+  const cached = !forceRefresh ? getCachedDriveView(cacheKey, true) : null;
+  if (cached) {
+    applyDriveListData(cached, null, false, null, false, true);
+    syncDriveViewInBackground(cacheKey, payload, (fresh) => {
+      if (activeNavTab === "trash") {
+        applyDriveListData(fresh, null, false, null, false, true);
+      }
+    });
+    return;
+  }
+
+  const data = await callApi(payload);
   if (!data) return;
-  allItems = Array.isArray(data.items) ? data.items : [];
-  renderStorageQuota(data.storage);
-  renderItems(allItems);
+  setCachedDriveView(cacheKey, data);
+  applyDriveListData(data, null, false, null, false, true);
 }
 
 function navigateToRoot() {
@@ -533,12 +700,13 @@ function navigateBreadcrumb(index) {
 }
 
 function refreshCurrentFolder() {
+  invalidateLocalDriveCache();
   if (activeNavTab === "trash") {
-    loadTrash();
+    loadTrash(true);
   } else if (activeNavTab === "home") {
-    loadHome();
+    loadHome(true);
   } else {
-    loadFolder(currentFolderId, null, true, activeNavTab);
+    loadFolder(currentFolderId, null, true, activeNavTab, true);
   }
 }
 
@@ -1422,6 +1590,7 @@ async function submitMoveItem() {
   });
 
   if (res) {
+    invalidateLocalDriveCache();
     refreshCurrentFolder();
   }
 }
@@ -1528,6 +1697,7 @@ function triggerFileUpload() {
 }
 
 async function handleFilesSelected(files) {
+  let hasUploaded = false;
   for (const file of files) {
     if (file.size > MAX_UPLOAD_BYTES) {
       alert(`File "${file.name}" melebihi batas maksimal 25MB untuk unggahan via Apps Script.`);
@@ -1553,13 +1723,19 @@ async function handleFilesSelected(files) {
       loadingText: `Mengunggah ${file.name}...`
     });
 
-    if (isPdf && uploaded && uploaded.id && pdfThumbCache.has(file.name)) {
-      savePdfThumbToCache(uploaded.id, pdfThumbCache.get(file.name));
+    if (uploaded) {
+      hasUploaded = true;
+      if (isPdf && uploaded.id && pdfThumbCache.has(file.name)) {
+        savePdfThumbToCache(uploaded.id, pdfThumbCache.get(file.name));
+      }
     }
   }
   const fileInput = document.getElementById("fileInput");
   if (fileInput) fileInput.value = "";
-  refreshCurrentFolder();
+  if (hasUploaded) {
+    invalidateLocalDriveCache();
+    refreshCurrentFolder();
+  }
 }
 
 function toBase64(file) {
@@ -1589,58 +1765,73 @@ async function submitCreateFolder() {
   if (!name) return;
   if (folderInput) folderInput.value = "Folder Tanpa Judul";
   closeModal("folderModal");
-  await callApi({
+  const created = await callApi({
     action: "createFolder",
     parentId: currentFolderId,
     name: name,
     loadingText: "Membuat folder..."
   });
-  refreshCurrentFolder();
+  if (created) {
+    invalidateLocalDriveCache();
+    refreshCurrentFolder();
+  }
 }
 
 async function renameItemPrompt(id, type, oldName) {
   const newName = prompt("Masukkan nama baru:", oldName);
   if (!newName || newName.trim() === "" || newName === oldName) return;
-  await callApi({
+  const renamed = await callApi({
     action: "rename",
     id: id,
     type: type,
     newName: newName.trim(),
     loadingText: "Mengubah nama..."
   });
-  refreshCurrentFolder();
+  if (renamed) {
+    invalidateLocalDriveCache();
+    refreshCurrentFolder();
+  }
 }
 
 async function deleteItemConfirm(id, type, name) {
   if (!confirm(`Pindahkan "${name}" ke direktori Sampah? File dan URL di Drive tidak langsung dihapus.`)) return;
-  await callApi({
+  const deleted = await callApi({
     action: "delete",
     id: id,
     type: type,
     loadingText: "Memindahkan ke sampah..."
   });
-  refreshCurrentFolder();
+  if (deleted) {
+    invalidateLocalDriveCache();
+    refreshCurrentFolder();
+  }
 }
 
 async function restoreItemConfirm(id, name) {
   if (!confirm(`Pulihkan "${name}" kembali ke menu utama?`)) return;
-  await callApi({
+  const restored = await callApi({
     action: "restore",
     id: id,
     loadingText: "Memulihkan item..."
   });
-  loadTrash();
+  if (restored) {
+    invalidateLocalDriveCache();
+    loadTrash(true);
+  }
 }
 
 async function deletePermanentConfirm(id, type, name) {
   if (!confirm(`Hapus PERMANEN "${name}"? Tindakan ini akan menghapus item dari Google Drive dan tidak dapat dibatalkan.`)) return;
-  await callApi({
+  const deletedPerm = await callApi({
     action: "deletePermanent",
     id: id,
     type: type,
     loadingText: "Menghapus permanen dari Drive..."
   });
-  loadTrash();
+  if (deletedPerm) {
+    invalidateLocalDriveCache();
+    loadTrash(true);
+  }
 }
 
 function toggleNewMenu(event) {
