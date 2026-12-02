@@ -383,6 +383,26 @@ function escapeAttr(str) {
   return String(str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
 }
 
+function renderOwnerCell(item) {
+  const email = String(
+    (item && item.ownerEmail) ||
+    (currentUserSession && currentUserSession.email) ||
+    "pemilik@clouddrive.local"
+  ).trim();
+  const initial = (email.charAt(0) || "P").toUpperCase();
+
+  return `
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="w-6 h-6 rounded-full bg-teal-800 text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+        ${escapeHtml(initial)}
+      </span>
+      <span class="text-xs text-slate-600 truncate max-w-[210px]" title="${escapeAttr(email)}">
+        ${escapeHtml(email)}
+      </span>
+    </div>
+  `;
+}
+
 function renderItems(items) {
   hideFloatingMenu();
   const container = document.getElementById("itemsContainer");
@@ -406,8 +426,9 @@ function renderItems(items) {
           <thead>
             <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
               <th class="py-3 px-4 font-semibold">Nama</th>
+              <th class="py-3 px-4 font-semibold hidden md:table-cell">Pemilik</th>
               <th class="py-3 px-4 font-semibold hidden sm:table-cell">${isTrashView ? 'Dihapus Pada' : 'Terakhir Diubah'}</th>
-              <th class="py-3 px-4 font-semibold hidden md:table-cell font-mono">Ukuran</th>
+              <th class="py-3 px-4 font-semibold hidden lg:table-cell font-mono">Ukuran</th>
               <th class="py-3 px-4 text-right font-semibold pr-5 w-14"></th>
             </tr>
           </thead>
@@ -432,10 +453,13 @@ function renderItems(items) {
                   ` : getFileIcon(item)}
                   <span class="font-medium text-slate-700 group-hover:text-blue-600 truncate max-w-[180px] sm:max-w-md">${escapeHtml(item.name)}</span>
                 </td>
+                <td class="py-3.5 px-4 hidden md:table-cell">
+                  ${renderOwnerCell(item)}
+                </td>
                 <td class="py-3.5 px-4 text-slate-500 text-xs hidden sm:table-cell">
                   ${new Date(item.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
                 </td>
-                <td class="py-3.5 px-4 text-slate-500 text-xs hidden md:table-cell font-mono">${escapeHtml(item.size)}</td>
+                <td class="py-3.5 px-4 text-slate-500 text-xs hidden lg:table-cell font-mono">${escapeHtml(item.size)}</td>
                 <td class="py-3.5 px-4 text-right whitespace-nowrap pr-4">
                   <button onclick="openFloatingMenu(event, '${escapeAttr(item.id)}')" title="Opsi lainnya" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full transition">
                     <i class="fa-solid fa-ellipsis-vertical"></i>
