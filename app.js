@@ -206,7 +206,16 @@ window.onload = () => {
   currentUserId = currentUserSession.id_user;
   renderSessionBadge(currentUserSession);
   renderStorageQuota(null);
-  loadFolder("");
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const sharedTargetId = (urlParams.get("shareId") || "").trim();
+  const sharedTargetType = (urlParams.get("type") || "file").trim();
+
+  if (sharedTargetId) {
+    openSharedTargetFromUrl(sharedTargetId, sharedTargetType);
+  } else {
+    loadFolder("");
+  }
 };
 
 window.addEventListener("resize", hideFloatingMenu);
@@ -592,15 +601,19 @@ function getActionMenuItems(item) {
 }
 
 // =========================================================================
-// LOGIKA SALIN LINK & MODAL BAGIKAN FILE / FOLDER
+// LOGIKA SALIN LINK & MODAL BAGIKAN FILE / FOLDER (LINK HALAMAN WEB APLIKASI)
 // =========================================================================
-function buildFallbackItemLink(item) {
-  if (!item) return window.location.href;
-  if (item.url) return item.url;
-  if (item.type === "folder") {
-    return `https://drive.google.com/drive/folders/${item.id}`;
-  }
-  return `https://drive.google.com/file/d/${item.id}/view`;
+function buildAppShareLink(itemOrId, itemType = "file") {
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  const id = typeof itemOrId === "object" && itemOrId !== null ? itemOrId.id : itemOrId;
+  const type = typeof itemOrId === "object" && itemOrId !== null
+    ? (itemOrId.type || "file")
+    : (itemType || "file");
+
+  const url = new URL(baseUrl);
+  url.searchParams.set("shareId", id);
+  url.searchParams.set("type", type);
+  return url.toString();
 }
 
 async function copyTextToClipboard(text) {
@@ -637,24 +650,19 @@ async function copyTextToClipboard(text) {
 async function copyItemLink(itemId) {
   const item = allItems.find(i => i.id === itemId);
   const link = item
-    ? buildFallbackItemLink(item)
-    : (shareState.itemId === itemId && shareState.url
-      ? shareState.url
-      : `https://drive.google.com/file/d/${itemId}/view`);
+    ? buildAppShareLink(item)
+    : buildAppShareLink(itemId, shareState.itemType || "file");
 
   const copied = await copyTextToClipboard(link);
   if (copied) {
-    alert(`Link "${item ? item.name : "item"}" berhasil disalin ke clipboard.`);
+    alert(`Link aplikasi untuk "${item ? item.name : "item"}" berhasil disalin ke clipboard.`);
   } else {
     prompt("Salin link berikut secara manual:", link);
   }
 }
 
 async function copyCurrentShareLink() {
-  const link = shareState.url || buildFallbackItemLink({
-    id: shareState.itemId,
-    type: shareState.itemType
-  });
+  const link = shareState.url || buildAppShareLink(shareState.itemId, shareState.itemType);
   const copied = await copyTextToClipboard(link);
   const btn = document.getElementById("shareCopyLinkBtn");
   if (copied && btn) {
@@ -668,6 +676,39 @@ async function copyCurrentShareLink() {
   }
 }
 
+async function openSharedTargetFromUrl(itemId, itemType = "file") {
+  const info = await callApi({
+    action: "getShareInfo",
+    id: itemId,
+    type: itemType,
+    loadingText: "Memeriksa akses item yang dibagikan..."
+  });
+
+  if (!info) {
+    loadFolder("");
+    return;
+  }
+
+  if (info.generalAccess === "restricted") {
+    alert("Akses item ini dibatasi. Hubungi pemilik file untuk meminta izin.");
+    loadFolder("");
+    return;
+  }
+
+  if (itemType === "folder") {
+    await loadFolder(itemId, info.itemName || "Folder Bersama");
+    return;
+  }
+
+  await loadFolder(currentFolderId || "", null, true);
+  const previewUrl = `https://drive.google.com/file/d/${itemId}/preview`;
+  const downloadUrl = `https://drive.google.com/uc?export=download&id=${itemId}`;
+  document.getElementById("previewTitle").innerText = info.itemName || "Pratinjau File";
+  document.getElementById("previewFrame").src = previewUrl;
+  document.getElementById("previewDownloadBtn").href = downloadUrl;
+  document.getElementById("previewModal").classList.remove("hidden");
+}
+
 function toggleShareHelp() {
   const helpBox = document.getElementById("shareHelpBox");
   if (helpBox) helpBox.classList.toggle("hidden");
@@ -679,7 +720,7 @@ function renderShareModalData(data) {
   shareState.itemId = data.itemId || shareState.itemId;
   shareState.itemType = data.itemType || shareState.itemType;
   shareState.itemName = data.itemName || shareState.itemName;
-  shareState.url = data.url || shareState.url || buildFallbackItemLink(shareState);
+  shareState.url = buildAppShareLink(shareState.itemId, shareState.itemType);
   shareState.ownerEmail = data.ownerEmail || shareState.ownerEmail || (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local";
   shareState.generalAccess = data.generalAccess === "restricted" ? "restricted" : "anyone_with_link";
   shareState.generalRole = data.generalRole === "editor" ? "editor" : "viewer";
@@ -781,11 +822,12 @@ function renderShareModalData(data) {
 
 async function openShareModal(itemId, itemType = "file", itemName = "") {
   const item = allItems.find(i => i.id === itemId);
+  const resolvedType = itemType || (item && item.type) || "file";
   shareState = {
     itemId: itemId,
-    itemType: itemType || (item && item.type) || "file",
+    itemType: resolvedType,
     itemName: itemName || (item && item.name) || "Item",
-    url: (item && buildFallbackItemLink(item)) || `https://drive.google.com/file/d/${itemId}/view`,
+    url: buildAppShareLink(item || itemId, resolvedType),
     ownerEmail: (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local",
     generalAccess: "anyone_with_link",
     generalRole: "viewer",
