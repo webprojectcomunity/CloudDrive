@@ -178,6 +178,18 @@ let moveState = {
   selectedTargetName: ""
 };
 
+// State untuk fitur Bagikan
+let shareState = {
+  itemId: null,
+  itemType: "file",
+  itemName: "",
+  url: "",
+  ownerEmail: "",
+  generalAccess: "anyone_with_link",
+  generalRole: "viewer",
+  sharedUsers: []
+};
+
 window.onload = () => {
   loadPdfCacheFromStorage();
   if (API_URL.includes("MASUKKAN_URL")) {
@@ -550,6 +562,12 @@ function getActionMenuItems(item) {
           <i class="fa-solid fa-file-archive text-orange-500 w-4"></i> Download Folder (.rar)
         </button>
       `}
+      <button onclick="hideFloatingMenu(); openShareModal('${safeId}', '${safeType}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2.5">
+        <i class="fa-solid fa-user-plus text-slate-500 w-4"></i> Bagikan
+      </button>
+      <button onclick="hideFloatingMenu(); copyItemLink('${safeId}')" class="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2.5">
+        <i class="fa-solid fa-link text-slate-500 w-4"></i> Salin link
+      </button>
       <button onclick="hideFloatingMenu(); openMoveModal('${safeId}', '${safeType}', '${safeName}')" class="w-full px-4 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2.5">
         <i class="fa-solid fa-folder-tree text-blue-500 w-4"></i> Atur &rarr; Pindahkan
       </button>
@@ -570,6 +588,302 @@ function getActionMenuItems(item) {
         <i class="fa-solid fa-trash-can text-red-500 w-4"></i> Hapus Permanen
       </button>
     `;
+  }
+}
+
+// =========================================================================
+// LOGIKA SALIN LINK & MODAL BAGIKAN FILE / FOLDER
+// =========================================================================
+function buildFallbackItemLink(item) {
+  if (!item) return window.location.href;
+  if (item.url) return item.url;
+  if (item.type === "folder") {
+    return `https://drive.google.com/drive/folders/${item.id}`;
+  }
+  return `https://drive.google.com/file/d/${item.id}/view`;
+}
+
+async function copyTextToClipboard(text) {
+  const value = String(text || "");
+  if (!value) return false;
+
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (e) {
+      // Lanjut ke fallback execCommand
+    }
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = value;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return Boolean(ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function copyItemLink(itemId) {
+  const item = allItems.find(i => i.id === itemId);
+  const link = item
+    ? buildFallbackItemLink(item)
+    : (shareState.itemId === itemId && shareState.url
+      ? shareState.url
+      : `https://drive.google.com/file/d/${itemId}/view`);
+
+  const copied = await copyTextToClipboard(link);
+  if (copied) {
+    alert(`Link "${item ? item.name : "item"}" berhasil disalin ke clipboard.`);
+  } else {
+    prompt("Salin link berikut secara manual:", link);
+  }
+}
+
+async function copyCurrentShareLink() {
+  const link = shareState.url || buildFallbackItemLink({
+    id: shareState.itemId,
+    type: shareState.itemType
+  });
+  const copied = await copyTextToClipboard(link);
+  const btn = document.getElementById("shareCopyLinkBtn");
+  if (copied && btn) {
+    const prevHtml = btn.innerHTML;
+    btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Link disalin</span>`;
+    setTimeout(() => {
+      btn.innerHTML = prevHtml;
+    }, 1800);
+  } else if (!copied) {
+    prompt("Salin link berikut secara manual:", link);
+  }
+}
+
+function toggleShareHelp() {
+  const helpBox = document.getElementById("shareHelpBox");
+  if (helpBox) helpBox.classList.toggle("hidden");
+}
+
+function renderShareModalData(data) {
+  if (!data) return;
+
+  shareState.itemId = data.itemId || shareState.itemId;
+  shareState.itemType = data.itemType || shareState.itemType;
+  shareState.itemName = data.itemName || shareState.itemName;
+  shareState.url = data.url || shareState.url || buildFallbackItemLink(shareState);
+  shareState.ownerEmail = data.ownerEmail || shareState.ownerEmail || (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local";
+  shareState.generalAccess = data.generalAccess === "restricted" ? "restricted" : "anyone_with_link";
+  shareState.generalRole = data.generalRole === "editor" ? "editor" : "viewer";
+  shareState.sharedUsers = Array.isArray(data.sharedUsers) ? data.sharedUsers : [];
+
+  const titleEl = document.getElementById("shareModalTitle");
+  if (titleEl) {
+    titleEl.innerText = `Bagikan "${shareState.itemName}"`;
+  }
+
+  // Render daftar "Orang yang memiliki akses"
+  const listEl = document.getElementById("shareAccessList");
+  if (listEl) {
+    const ownerName = (currentUserSession && currentUserSession.name) || "Pemilik Akun";
+    const ownerLabel = shareState.ownerEmail;
+    const ownerInitial = String(ownerName || ownerLabel || "P").charAt(0).toUpperCase();
+
+    const ownerHtml = `
+      <div class="flex items-center justify-between gap-3 py-1">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <div class="w-8 h-8 rounded-full bg-blue-600 text-white font-semibold text-xs flex items-center justify-center shrink-0">
+            ${escapeHtml(ownerInitial)}
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-medium text-slate-800 truncate">${escapeHtml(ownerName)}</p>
+            <p class="text-xs text-slate-500 truncate">${escapeHtml(ownerLabel)}</p>
+          </div>
+        </div>
+        <span class="text-xs font-medium text-slate-500 shrink-0">Pemilik</span>
+      </div>
+    `;
+
+    const usersHtml = shareState.sharedUsers.map(u => {
+      const email = String(u.email || "");
+      const role = u.role === "editor" ? "Editor" : "Viewer";
+      const initial = (email.charAt(0) || "U").toUpperCase();
+      return `
+        <div class="flex items-center justify-between gap-3 py-1">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center shrink-0">
+              ${escapeHtml(initial)}
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-medium text-slate-800 truncate">${escapeHtml(email)}</p>
+              <p class="text-xs text-slate-400 truncate">Diakses via email</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs font-medium text-slate-600">${escapeHtml(role)}</span>
+            <button type="button" onclick="removeSharedUser('${escapeAttr(email)}')" title="Hapus akses"
+              class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
+              <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.innerHTML = ownerHtml + usersHtml;
+  }
+
+  // Render bagian "Akses umum"
+  const accessSelect = document.getElementById("shareGeneralAccessSelect");
+  const roleSelect = document.getElementById("shareGeneralRoleSelect");
+  const descEl = document.getElementById("shareGeneralDesc");
+  const iconWrap = document.getElementById("shareGeneralIconWrap");
+  const iconEl = document.getElementById("shareGeneralIcon");
+
+  if (accessSelect) accessSelect.value = shareState.generalAccess;
+  if (roleSelect) {
+    roleSelect.value = shareState.generalRole;
+    roleSelect.classList.toggle("hidden", shareState.generalAccess !== "anyone_with_link");
+  }
+
+  if (shareState.generalAccess === "anyone_with_link") {
+    if (descEl) {
+      descEl.innerText = shareState.generalRole === "editor"
+        ? "Siapa saja di internet yang memiliki link dapat mengedit"
+        : "Siapa saja di internet yang memiliki link dapat melihat";
+    }
+    if (iconWrap) {
+      iconWrap.className = "w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0";
+    }
+    if (iconEl) {
+      iconEl.className = "fa-solid fa-earth-americas text-sm";
+    }
+  } else {
+    if (descEl) {
+      descEl.innerText = "Hanya orang yang memiliki akses yang dapat membuka dengan link ini";
+    }
+    if (iconWrap) {
+      iconWrap.className = "w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0";
+    }
+    if (iconEl) {
+      iconEl.className = "fa-solid fa-lock text-sm";
+    }
+  }
+}
+
+async function openShareModal(itemId, itemType = "file", itemName = "") {
+  const item = allItems.find(i => i.id === itemId);
+  shareState = {
+    itemId: itemId,
+    itemType: itemType || (item && item.type) || "file",
+    itemName: itemName || (item && item.name) || "Item",
+    url: (item && buildFallbackItemLink(item)) || `https://drive.google.com/file/d/${itemId}/view`,
+    ownerEmail: (currentUserSession && currentUserSession.email) || "pemilik@clouddrive.local",
+    generalAccess: "anyone_with_link",
+    generalRole: "viewer",
+    sharedUsers: []
+  };
+
+  const emailInput = document.getElementById("shareEmailInput");
+  const roleInput = document.getElementById("shareUserRoleSelect");
+  const helpBox = document.getElementById("shareHelpBox");
+  if (emailInput) emailInput.value = "";
+  if (roleInput) roleInput.value = "viewer";
+  if (helpBox) helpBox.classList.add("hidden");
+
+  renderShareModalData(shareState);
+  const modalEl = document.getElementById("shareModal");
+  if (modalEl) modalEl.classList.remove("hidden");
+
+  const data = await callApi({
+    action: "getShareInfo",
+    id: shareState.itemId,
+    type: shareState.itemType,
+    userId: currentUserId,
+    loadingText: `Memuat pengaturan berbagi "${shareState.itemName}"...`
+  });
+
+  if (data) {
+    renderShareModalData(data);
+  }
+}
+
+async function submitAddShareUser(event) {
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
+  if (!shareState.itemId) return;
+
+  const emailInput = document.getElementById("shareEmailInput");
+  const roleSelect = document.getElementById("shareUserRoleSelect");
+  const email = emailInput ? emailInput.value.trim() : "";
+  const role = roleSelect ? roleSelect.value : "viewer";
+
+  if (!email) return;
+
+  const data = await callApi({
+    action: "addShareUser",
+    id: shareState.itemId,
+    type: shareState.itemType,
+    email: email,
+    role: role,
+    userId: currentUserId,
+    loadingText: `Menambahkan akses untuk ${email}...`
+  });
+
+  if (data) {
+    if (emailInput) emailInput.value = "";
+    renderShareModalData(data);
+  }
+}
+
+async function changeGeneralAccess() {
+  if (!shareState.itemId) return;
+
+  const accessSelect = document.getElementById("shareGeneralAccessSelect");
+  const roleSelect = document.getElementById("shareGeneralRoleSelect");
+  const generalAccess = accessSelect ? accessSelect.value : "anyone_with_link";
+  const generalRole = roleSelect ? roleSelect.value : "viewer";
+
+  const data = await callApi({
+    action: "updateGeneralAccess",
+    id: shareState.itemId,
+    type: shareState.itemType,
+    generalAccess: generalAccess,
+    generalRole: generalRole,
+    userId: currentUserId,
+    loadingText: "Memperbarui akses umum..."
+  });
+
+  if (data) {
+    renderShareModalData(data);
+  } else {
+    renderShareModalData(shareState);
+  }
+}
+
+async function removeSharedUser(email) {
+  if (!shareState.itemId || !email) return;
+
+  const data = await callApi({
+    action: "removeShareUser",
+    id: shareState.itemId,
+    type: shareState.itemType,
+    email: email,
+    userId: currentUserId,
+    loadingText: `Menghapus akses ${email}...`
+  });
+
+  if (data) {
+    renderShareModalData(data);
   }
 }
 
