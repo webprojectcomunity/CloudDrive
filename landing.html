@@ -211,6 +211,112 @@
     </div>
   </div>
 
+  <!-- Modal Bagikan Item (File / Folder) -->
+  <div id="shareModal" onclick="if(event.target === this) closeModal('shareModal')" class="hidden fixed inset-0 bg-black/45 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]">
+
+      <!-- Header Modal -->
+      <div class="px-6 pt-5 pb-3 flex items-start justify-between gap-3">
+        <h3 id="shareModalTitle" class="text-lg font-bold text-slate-800 leading-snug break-words">Bagikan Item</h3>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="toggleShareHelp()" title="Info hak akses"
+            class="w-8 h-8 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center transition">
+            <i class="fa-regular fa-circle-question text-base"></i>
+          </button>
+          <button type="button" onclick="closeModal('shareModal')" title="Tutup"
+            class="w-8 h-8 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 flex items-center justify-center transition">
+            <i class="fa-solid fa-xmark text-base"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Catatan Bantuan Singkat (Toggle) -->
+      <div id="shareHelpBox" class="hidden mx-6 mb-3 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-800 leading-relaxed">
+        <strong>Viewer</strong> dapat melihat dan mengunduh item; <strong>Editor</strong> juga dapat mengubah atau mengelola item sesuai izin akun.
+      </div>
+
+      <!-- Konten Modal -->
+      <div class="px-6 pb-4 overflow-y-auto flex-1 space-y-5">
+
+        <!-- Tambah Orang / Email -->
+        <form onsubmit="submitAddShareUser(event)" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div class="flex-1 relative">
+            <input type="email" id="shareEmailInput" required placeholder="Tambahkan orang berdasarkan email..."
+              class="w-full bg-white border-2 border-blue-500 focus:border-blue-600 rounded-xl px-3.5 py-2 text-sm text-slate-800 outline-none transition">
+          </div>
+          <select id="shareUserRoleSelect" aria-label="Peran pengguna"
+            class="bg-slate-100 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer shrink-0">
+            <option value="viewer">Viewer</option>
+            <option value="editor">Editor</option>
+          </select>
+          <button type="submit" id="shareAddUserBtn"
+            class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shrink-0 flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-user-plus"></i> <span>Tambah</span>
+          </button>
+        </form>
+
+        <!-- Daftar Orang yang Memiliki Akses -->
+        <div>
+          <div class="flex items-center justify-between mb-2.5">
+            <h4 class="text-xs font-semibold text-slate-700">Orang yang memiliki akses</h4>
+            <div class="flex items-center gap-1.5 text-slate-400 text-xs">
+              <button type="button" onclick="copyCurrentShareLink()" title="Salin link" class="p-1 hover:text-slate-700 rounded transition">
+                <i class="fa-regular fa-copy"></i>
+              </button>
+            </div>
+          </div>
+
+          <div id="shareAccessList" class="space-y-2.5">
+            <!-- Di-render via JS -->
+          </div>
+        </div>
+
+        <!-- Akses Umum -->
+        <div>
+          <h4 class="text-xs font-semibold text-slate-700 mb-2.5">Akses umum</h4>
+          <div class="flex items-center justify-between gap-3 py-1.5">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              <div id="shareGeneralIconWrap" class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <i id="shareGeneralIcon" class="fa-solid fa-earth-americas text-sm"></i>
+              </div>
+              <div class="min-w-0 flex-1">
+                <select id="shareGeneralAccessSelect" onchange="changeGeneralAccess()" aria-label="Status akses umum"
+                  class="bg-transparent hover:bg-slate-100 font-semibold text-sm text-slate-800 rounded-lg px-1.5 py-0.5 -ml-1.5 outline-none cursor-pointer transition">
+                  <option value="anyone_with_link">Siapa saja yang memiliki link</option>
+                  <option value="restricted">Dibatasi</option>
+                </select>
+                <p id="shareGeneralDesc" class="text-xs text-slate-500 truncate mt-0.5">
+                  Siapa saja di internet yang memiliki link dapat melihat
+                </p>
+              </div>
+            </div>
+
+            <select id="shareGeneralRoleSelect" onchange="changeGeneralAccess()" aria-label="Peran akses umum"
+              class="bg-transparent hover:bg-slate-100 text-xs font-semibold text-slate-700 rounded-lg px-2 py-1 outline-none cursor-pointer shrink-0 transition">
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Footer: Salin link di kiri bawah & Selesai di kanan bawah -->
+      <div class="px-6 py-4 bg-white border-t border-slate-100 flex items-center justify-between gap-3">
+        <button type="button" onclick="copyCurrentShareLink()" id="shareCopyLinkBtn"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-blue-700 transition">
+          <i class="fa-solid fa-link"></i> <span>Salin link</span>
+        </button>
+
+        <button type="button" onclick="closeModal('shareModal')"
+          class="px-6 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition">
+          Selesai
+        </button>
+      </div>
+
+    </div>
+  </div>
+
   <!-- Modal Preview File -->
   <div id="previewModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4">
     <div class="bg-white rounded-2xl max-w-4xl w-full h-[85vh] flex flex-col overflow-hidden shadow-2xl">
