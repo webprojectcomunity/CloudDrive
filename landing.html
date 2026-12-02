@@ -65,12 +65,29 @@
         </div>
       </div>
 
-      <nav class="mt-3 flex flex-col gap-1">
-        <button id="navDrive" onclick="navigateToRoot()" class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-medium text-sm">
-          <i class="fa-solid fa-hard-drive w-4"></i> Drive Saya
+      <nav class="mt-3 space-y-1">
+        <button id="navHome" onclick="loadHome()"
+          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+          <i class="fa-solid fa-house w-4 text-center"></i>
+          <span>Beranda</span>
         </button>
-        <button id="navTrash" onclick="loadTrash()" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm">
-          <i class="fa-solid fa-trash-can w-4"></i> Sampah
+
+        <button id="navDrive" onclick="loadMyDrive()"
+          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-medium text-sm transition">
+          <i class="fa-solid fa-hard-drive w-4 text-center"></i>
+          <span>Drive Saya</span>
+        </button>
+
+        <button id="navComputer" onclick="loadComputer()"
+          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+          <i class="fa-solid fa-laptop w-4 text-center"></i>
+          <span>Komputer</span>
+        </button>
+
+        <button id="navTrash" onclick="loadTrash()"
+          class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition">
+          <i class="fa-regular fa-trash-can w-4 text-center"></i>
+          <span>Sampah</span>
         </button>
       </nav>
 
