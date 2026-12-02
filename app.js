@@ -13,6 +13,7 @@ let folderHistory = [];
 let allItems = [];
 let viewMode = "grid";
 let isTrashView = false;
+let activeNavTab = "my_drive"; // "home" | "my_drive" | "computer" | "trash"
 let activeMenuItemId = null;
 
 let currentUserSession = null;
@@ -214,27 +215,29 @@ window.onload = () => {
   if (sharedTargetId) {
     openSharedTargetFromUrl(sharedTargetId, sharedTargetType);
   } else {
-    loadFolder("");
+    loadMyDrive();
   }
 };
 
 window.addEventListener("resize", hideFloatingMenu);
 
-function setActiveNav(isTrash) {
-  isTrashView = isTrash;
+function setActiveNav(tabName) {
+  activeNavTab = tabName;
+  isTrashView = tabName === "trash";
+
+  const navHome = document.getElementById("navHome");
   const navDrive = document.getElementById("navDrive");
+  const navComputer = document.getElementById("navComputer");
   const navTrash = document.getElementById("navTrash");
 
-  if (navDrive) {
-    navDrive.className = !isTrash
-      ? "flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 text-blue-700 font-medium text-sm"
-      : "flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm";
-  }
-  if (navTrash) {
-    navTrash.className = isTrash
-      ? "flex items-center gap-3 px-4 py-2.5 rounded-xl bg-red-50 text-red-700 font-medium text-sm"
-      : "flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm";
-  }
+  const baseClass = "w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-medium text-sm transition";
+  const activeBlueClass = "w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-sky-100 text-sky-900 font-semibold text-sm transition";
+  const activeRedClass = "w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-red-50 text-red-700 font-semibold text-sm transition";
+
+  if (navHome) navHome.className = tabName === "home" ? activeBlueClass : baseClass;
+  if (navDrive) navDrive.className = tabName === "my_drive" ? activeBlueClass : baseClass;
+  if (navComputer) navComputer.className = tabName === "computer" ? activeBlueClass : baseClass;
+  if (navTrash) navTrash.className = tabName === "trash" ? activeRedClass : baseClass;
 }
 
 async function callApi(payload) {
@@ -261,12 +264,46 @@ async function callApi(payload) {
   }
 }
 
-async function loadFolder(folderId, folderName = null, isBack = false) {
+async function loadHome() {
   hideFloatingMenu();
-  setActiveNav(false);
+  setActiveNav("home");
+  folderHistory = [{ id: "", name: "Beranda" }];
+
+  const breadcrumbEl = document.getElementById("breadcrumb");
+  if (breadcrumbEl) {
+    breadcrumbEl.innerHTML = `<span class="font-bold text-slate-900">Beranda</span>`;
+  }
+
+  const data = await callApi({
+    action: "listHome",
+    loadingText: "Memuat file yang dibagikan dengan link..."
+  });
+  if (!data) return;
+
+  allItems = Array.isArray(data.items) ? data.items : [];
+  renderStorageQuota(data.storage);
+  renderItems(allItems);
+}
+
+async function loadMyDrive() {
+  folderHistory = [];
+  await loadFolder("", "Drive Saya", false, "my_drive");
+}
+
+async function loadComputer() {
+  folderHistory = [];
+  await loadFolder("", "Komputer", false, "computer");
+}
+
+async function loadFolder(folderId, folderName = null, isBack = false, scope = null) {
+  hideFloatingMenu();
+  const targetTab = scope || (activeNavTab === "home" || activeNavTab === "trash" ? "my_drive" : activeNavTab);
+  setActiveNav(targetTab);
+
   const data = await callApi({
     action: "list",
     folderId: folderId,
+    scope: targetTab,
     loadingText: "Memuat file & folder..."
   });
   if (!data) return;
@@ -276,7 +313,7 @@ async function loadFolder(folderId, folderName = null, isBack = false) {
   renderStorageQuota(data.storage);
 
   if (folderHistory.length === 0) {
-    folderHistory = [{ id: data.currentFolderId, name: data.currentFolderName }];
+    folderHistory = [{ id: data.currentFolderId, name: folderName || data.currentFolderName }];
     if (data.currentFolderId !== "" && folderName && folderName !== data.currentFolderName) {
       folderHistory.push({ id: data.currentFolderId, name: folderName });
     }
@@ -296,7 +333,8 @@ async function loadFolder(folderId, folderName = null, isBack = false) {
 
 async function loadTrash() {
   hideFloatingMenu();
-  setActiveNav(true);
+  setActiveNav("trash");
+  folderHistory = [];
   const breadcrumbEl = document.getElementById("breadcrumb");
   if (breadcrumbEl) {
     breadcrumbEl.innerHTML = `<span class="font-bold text-slate-900">Sampah</span>`;
@@ -313,21 +351,27 @@ async function loadTrash() {
 
 function navigateToRoot() {
   folderHistory = [];
-  loadFolder("");
+  loadFolder("", null, false, activeNavTab === "home" || activeNavTab === "trash" ? "my_drive" : activeNavTab);
 }
 
 function navigateBreadcrumb(index) {
   const target = folderHistory[index];
   if (!target) return;
+  if (activeNavTab === "home" && index === 0) {
+    loadHome();
+    return;
+  }
   folderHistory = folderHistory.slice(0, index + 1);
-  loadFolder(target.id, null, true);
+  loadFolder(target.id, null, true, activeNavTab);
 }
 
 function refreshCurrentFolder() {
-  if (isTrashView) {
+  if (activeNavTab === "trash") {
     loadTrash();
+  } else if (activeNavTab === "home") {
+    loadHome();
   } else {
-    loadFolder(currentFolderId, null, true);
+    loadFolder(currentFolderId, null, true, activeNavTab);
   }
 }
 
@@ -409,11 +453,22 @@ function renderItems(items) {
   if (!container) return;
 
   if (!items || items.length === 0) {
+    const emptyTitle = isTrashView
+      ? "Direktori sampah kosong"
+      : activeNavTab === "home"
+        ? "Belum ada file yang dibagikan dengan link"
+        : "Folder ini masih kosong";
+    const emptyDesc = isTrashView
+      ? "Item yang dihapus dari tampilan utama akan muncul di sini"
+      : activeNavTab === "home"
+        ? "File milik pengguna lain yang diatur ke akses siapa saja yang memiliki link akan tampil di sini"
+        : 'Klik tombol "Baru" atau tarik file ke sini untuk mengunggah';
+
     container.innerHTML = `
       <div class="h-full flex flex-col items-center justify-center text-slate-400 py-24">
-        <i class="fa-regular ${isTrashView ? 'fa-trash-can' : 'fa-folder-open'} text-5xl mb-3"></i>
-        <p class="text-sm font-medium">${isTrashView ? 'Direktori sampah kosong' : 'Folder ini masih kosong'}</p>
-        <p class="text-xs mt-1">${isTrashView ? 'Item yang dihapus dari tampilan utama akan muncul di sini' : 'Klik tombol "Baru" atau tarik file ke sini untuk mengunggah'}</p>
+        <i class="fa-regular ${isTrashView ? 'fa-trash-can' : activeNavTab === 'home' ? 'fa-house' : 'fa-folder-open'} text-5xl mb-3"></i>
+        <p class="text-sm font-medium">${emptyTitle}</p>
+        <p class="text-xs mt-1">${emptyDesc}</p>
       </div>
     `;
     return;
@@ -710,22 +765,22 @@ async function openSharedTargetFromUrl(itemId, itemType = "file") {
   });
 
   if (!info) {
-    loadFolder("");
+    loadMyDrive();
     return;
   }
 
   if (info.generalAccess === "restricted") {
     alert("Akses item ini dibatasi. Hubungi pemilik file untuk meminta izin.");
-    loadFolder("");
+    loadMyDrive();
     return;
   }
 
   if (itemType === "folder") {
-    await loadFolder(itemId, info.itemName || "Folder Bersama");
+    await loadFolder(itemId, info.itemName || "Folder Bersama", false, "my_drive");
     return;
   }
 
-  await loadFolder(currentFolderId || "", null, true);
+  await loadFolder(currentFolderId || "", null, true, "my_drive");
   const previewUrl = `https://drive.google.com/file/d/${itemId}/preview`;
   const downloadUrl = `https://drive.google.com/uc?export=download&id=${itemId}`;
   document.getElementById("previewTitle").innerText = info.itemName || "Pratinjau File";
@@ -756,7 +811,6 @@ function renderShareModalData(data) {
     titleEl.innerText = `Bagikan "${shareState.itemName}"`;
   }
 
-  // Render daftar "Orang yang memiliki akses"
   const listEl = document.getElementById("shareAccessList");
   if (listEl) {
     const ownerName = (currentUserSession && currentUserSession.name) || "Pemilik Akun";
@@ -807,7 +861,6 @@ function renderShareModalData(data) {
     listEl.innerHTML = ownerHtml + usersHtml;
   }
 
-  // Render bagian "Akses umum"
   const accessSelect = document.getElementById("shareGeneralAccessSelect");
   const roleSelect = document.getElementById("shareGeneralRoleSelect");
   const descEl = document.getElementById("shareGeneralDesc");
@@ -1208,7 +1261,7 @@ function handleItemClick(id, type) {
   if (!item) return;
 
   if (type === "folder" && !isTrashView) {
-    loadFolder(item.id, item.name);
+    loadFolder(item.id, item.name, false, activeNavTab);
   } else if (type === "file" && item.previewUrl) {
     document.getElementById("previewTitle").innerText = item.name;
     document.getElementById("previewFrame").src = item.previewUrl;
